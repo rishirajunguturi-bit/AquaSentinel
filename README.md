@@ -32,3 +32,12 @@ npm install
 npm run dev
 ```
 The frontend starts on `http://localhost:5173` and displays the `/api/health` result.
+
+## Documentation & Diagrams
+- [Problem and Solution](docs/problem-and-solution.md)
+- [Roles](docs/roles.md)
+- [API Plan (Planned)](docs/api-plan.md)
+- [Status Workflow](docs/workflow.md)
+- [Architecture](docs/architecture.md)
+- [ER Diagram](ER.png)
+- [Tech Stack Flow](TechStack%20flwo.png)
