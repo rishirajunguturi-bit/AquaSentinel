@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { fetchHealth } from '../api/healthApi.js'
 
 function HomePage() {
@@ -71,6 +72,15 @@ function HomePage() {
                   </div>
                 </div>
               )}
+
+              <div className="mt-4 d-flex gap-2">
+                <Link to="/login" className="btn btn-primary">
+                  Login
+                </Link>
+                <Link to="/register" className="btn btn-outline-primary">
+                  Register (Reporter)
+                </Link>
+              </div>
             </div>
           </div>
         </div>
