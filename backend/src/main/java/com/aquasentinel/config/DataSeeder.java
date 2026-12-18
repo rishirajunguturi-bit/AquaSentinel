@@ -17,12 +17,6 @@ public class DataSeeder implements CommandLineRunner {
     @Value("${app.seed.coordinator-password:}")
     private String coordinatorPassword;
 
-    @Value("${app.seed.tech1-password:}")
-    private String tech1Password;
-
-    @Value("${app.seed.tech2-password:}")
-    private String tech2Password;
-
     public DataSeeder(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -31,8 +25,6 @@ public class DataSeeder implements CommandLineRunner {
     @Override
     public void run(String... args) {
         seedUser("Coordinator One", "coordinator@aquasentinel.local", coordinatorPassword, Role.COORDINATOR);
-        seedUser("Technician One", "tech1@aquasentinel.local", tech1Password, Role.TECHNICIAN);
-        seedUser("Technician Two", "tech2@aquasentinel.local", tech2Password, Role.TECHNICIAN);
     }
 
     private void seedUser(String name, String email, String rawPassword, Role role) {
