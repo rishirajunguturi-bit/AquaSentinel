@@ -15,7 +15,7 @@ class OnnxLeakMlServiceTest {
     void runsRealOnnxInferenceForLeakVerificationAndVisualSimilarity() throws Exception {
         OnnxLeakMlService service = new OnnxLeakMlService(
                 "../dataset/aquasentinel_final.onnx",
-                "../aquasentinel_mobilenetv3.onnx",
+                "../docs/aquasentinel_mobilenetv3.onnx",
                 "../dataset/model_config.json",
                 0.40,
                 0.60

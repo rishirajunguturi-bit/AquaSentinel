@@ -21,7 +21,7 @@ app.seed.coordinator-password=${SEED_COORDINATOR_PASSWORD:}
 app.duplicate.radius-meters=30
 
 app.ml.verifier-model-path=../dataset/aquasentinel_final.onnx
-app.ml.embedding-model-path=../aquasentinel_mobilenetv3.onnx
+app.ml.embedding-model-path=../docs/aquasentinel_mobilenetv3.onnx
 app.ml.config-path=../dataset/model_config.json
 app.ml.uncertain-low-threshold=0.40
 app.ml.positive-threshold=0.60
