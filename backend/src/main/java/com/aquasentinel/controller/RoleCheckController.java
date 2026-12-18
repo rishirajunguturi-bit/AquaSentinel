@@ -23,6 +23,12 @@ public class RoleCheckController {
         return Map.of("role", "COORDINATOR", "access", "granted");
     }
 
+    @GetMapping("/primary-coordinator")
+    @PreAuthorize("hasRole('PRIMARY_COORDINATOR')")
+    public Map<String, String> primaryCoordinatorOnly() {
+        return Map.of("role", "PRIMARY_COORDINATOR", "access", "granted");
+    }
+
     @GetMapping("/technician")
     @PreAuthorize("hasRole('TECHNICIAN')")
     public Map<String, String> technicianOnly() {

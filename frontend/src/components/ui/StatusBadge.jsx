@@ -1,31 +1,47 @@
 import { formatEnum } from '../../utils/formatters.js'
 
-const STATUS_STYLES = {
-  UP: 'bg-success',
-  DOWN: 'bg-danger',
-  OPEN: 'bg-secondary',
-  TRIAGED: 'bg-warning text-dark',
-  ASSIGNED: 'bg-success',
-  ACCEPTED: 'bg-info text-dark',
-  INSPECTING: 'bg-info text-dark',
-  IN_PROGRESS: 'bg-primary',
-  RESOLVED: 'bg-success',
-  DUPLICATE: 'bg-secondary',
-  REOPENED: 'bg-danger',
-  LOW: 'bg-secondary',
-  MEDIUM: 'bg-primary',
-  HIGH: 'bg-warning text-dark',
-  CRITICAL: 'bg-danger',
-  REPORTER: 'bg-primary',
-  COORDINATOR: 'bg-dark',
-  TECHNICIAN: 'bg-info text-dark'
+const PILL_STYLES = {
+  UP: 'aqs-pill-success',
+  DOWN: 'aqs-pill-critical',
+  OPEN: 'aqs-pill-neutral',
+  TRIAGED: 'aqs-pill-warning',
+  ASSIGNED: 'aqs-pill-success',
+  ACCEPTED: 'aqs-pill-primary',
+  INSPECTING: 'aqs-pill-primary',
+  IN_PROGRESS: 'aqs-pill-primary',
+  RESOLVED: 'aqs-pill-success',
+  DUPLICATE: 'aqs-pill-warning',
+  REOPENED: 'aqs-pill-critical',
+  LOW: 'aqs-pill-neutral',
+  MEDIUM: 'aqs-pill-primary',
+  HIGH: 'aqs-pill-warning',
+  CRITICAL: 'aqs-pill-critical',
+  URGENT: 'aqs-pill-critical',
+  NORMAL: 'aqs-pill-neutral',
+  OVERDUE: 'aqs-pill-critical',
+  REPORTER: 'aqs-pill-primary',
+  COORDINATOR: 'aqs-pill-neutral',
+  TECHNICIAN: 'aqs-pill-success',
+  ACTIVE: 'aqs-pill-success',
+  SUSPENDED: 'aqs-pill-warning',
+  BANNED: 'aqs-pill-critical',
+  FIRST_WARNING: 'aqs-pill-warning',
+  FINAL_WARNING: 'aqs-pill-critical',
+  PERMANENT_BAN: 'aqs-pill-critical',
+  PENDING_VERIFICATION: 'aqs-pill-warning',
+  APPROVED_GENUINE: 'aqs-pill-success',
+  CONFIRMED_FAKE: 'aqs-pill-critical',
+  PENDING: 'aqs-pill-warning',
+  USED: 'aqs-pill-success',
+  REVOKED: 'aqs-pill-critical',
+  EXPIRED: 'aqs-pill-neutral'
 }
 
-function StatusBadge({ status, className = '' }) {
-  const badgeClass = STATUS_STYLES[status] || 'bg-secondary'
+function StatusBadge({ status, label, className = '' }) {
+  const pillClass = PILL_STYLES[status] || 'aqs-pill-neutral'
   return (
-    <span className={`badge rounded-pill px-3 py-1 fw-medium ${badgeClass} ${className}`.trim()}>
-      {formatEnum(status)}
+    <span className={`aqs-pill ${pillClass} ${className}`.trim()}>
+      {label || formatEnum(status)}
     </span>
   )
 }

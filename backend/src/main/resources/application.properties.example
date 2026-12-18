@@ -4,8 +4,8 @@ spring.config.import=optional:file:../.env[.properties],optional:file:.env[.prop
 server.port=8080
 
 spring.datasource.url=jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:aquasentinel}?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-spring.datasource.username=root
-spring.datasource.password=admin
+spring.datasource.username=${DB_USERNAME:root}
+spring.datasource.password=${DB_PASSWORD:your_mysql_password}
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 
 spring.jpa.hibernate.ddl-auto=update
@@ -13,14 +13,19 @@ spring.jpa.show-sql=false
 
 app.cors.allowed-origin=${FRONTEND_URL:http://localhost:5173}
 
-app.jwt.secret=${JWT_SECRET}
+app.jwt.secret=${JWT_SECRET:replace-with-at-least-32-character-secret}
 app.jwt.expiration-ms=${JWT_EXPIRATION_MS:86400000}
 
 app.seed.coordinator-password=${SEED_COORDINATOR_PASSWORD:}
 
 app.duplicate.radius-meters=30
 
-app.sla.due-soon-hours=48
-app.sla.overdue-urgent-hours=48
-app.sla.urgent-repeat-hours=12
-app.sla.scheduler-minutes=15
+app.ml.verifier-model-path=../dataset/aquasentinel_final.onnx
+app.ml.embedding-model-path=../aquasentinel_mobilenetv3.onnx
+app.ml.config-path=../dataset/model_config.json
+app.ml.uncertain-low-threshold=0.40
+app.ml.positive-threshold=0.60
+app.ml.visual-duplicate-threshold=0.75
+app.ml.visual-duplicate-radius-meters=150
+
+app.google-maps-key=${GOOGLE_MAPS_API_KEY:}

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { APIProvider, Map, Marker, useMap, useMapsLibrary } from '@vis.gl/react-google-maps'
+import { APIProvider } from '@vis.gl/react-google-maps'
 import axiosClient from '../api/axiosClient.js'
 import PageContainer from '../components/layout/PageContainer.jsx'
 import Card from '../components/ui/Card.jsx'
@@ -8,132 +8,14 @@ import Input from '../components/ui/Input.jsx'
 import Button from '../components/ui/Button.jsx'
 import Alert from '../components/ui/Alert.jsx'
 import Loader from '../components/ui/Loader.jsx'
-
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
-
-function PlacesAddressInput({ address, onAddressChange, onPlaceSelect }) {
-  const places = useMapsLibrary('places')
-  const [suggestions, setSuggestions] = useState([])
-  const [placesUnavailable, setPlacesUnavailable] = useState(false)
-
-  async function handleInputChange(value) {
-    onAddressChange(value)
-    if (!places?.AutocompleteSuggestion || value.trim().length < 2) {
-      setSuggestions([])
-      return
-    }
-    try {
-      const { suggestions: results } =
-        await places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-          input: value,
-          includedRegionCodes: ['in']
-        })
-      setSuggestions(results || [])
-      setPlacesUnavailable(false)
-    } catch {
-      setSuggestions([])
-      setPlacesUnavailable(true)
-    }
-  }
-
-  async function handleSelect(suggestion) {
-    setSuggestions([])
-    try {
-      const place = suggestion.placePrediction.toPlace()
-      await place.fetchFields({ fields: ['displayName', 'formattedAddress', 'location'] })
-      const formatted = place.formattedAddress || place.displayName || address
-      if (place.location) {
-        onPlaceSelect(formatted, place.location.lat(), place.location.lng())
-      } else {
-        onAddressChange(formatted)
-      }
-    } catch {
-      setPlacesUnavailable(true)
-    }
-  }
-
-  return (
-    <div className="mb-3 position-relative">
-      <label htmlFor="address-search" className="form-label fw-medium">
-        Address (search or type manually)
-      </label>
-      <input
-        id="address-search"
-        type="text"
-        className="form-control aqua-input"
-        placeholder="Search area or street (e.g. Kanuru)..."
-        value={address}
-        onChange={(e) => handleInputChange(e.target.value)}
-        autoComplete="off"
-        required
-      />
-      {placesUnavailable && (
-        <div className="form-text text-warning">
-          Address suggestions unavailable; please type the address manually.
-        </div>
-      )}
-      {suggestions.length > 0 && (
-        <div className="list-group position-absolute w-100 shadow-sm" style={{ zIndex: 1050 }}>
-          {suggestions.map((s, idx) => (
-            <button
-              key={s.placePrediction?.placeId || idx}
-              type="button"
-              className="list-group-item list-group-item-action small text-start"
-              onClick={() => handleSelect(s)}
-            >
-              {s.placePrediction?.text?.text}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function MapController({ center, zoom, accuracy }) {
-  const map = useMap()
-  const circleRef = useRef(null)
-
-  useEffect(() => {
-    if (!map || !center) return
-    map.panTo(center)
-    if (zoom) {
-      map.setZoom(zoom)
-    }
-  }, [map, center, zoom])
-
-  useEffect(() => {
-    if (!map || !window.google?.maps) return
-
-    if (circleRef.current) {
-      circleRef.current.setMap(null)
-      circleRef.current = null
-    }
-
-    if (accuracy && center) {
-      circleRef.current = new window.google.maps.Circle({
-        map,
-        center,
-        radius: accuracy,
-        strokeColor: '#0d9488',
-        strokeOpacity: 0.7,
-        strokeWeight: 1.5,
-        fillColor: '#0d9488',
-        fillOpacity: 0.15,
-        clickable: false
-      })
-    }
-
-    return () => {
-      if (circleRef.current) {
-        circleRef.current.setMap(null)
-        circleRef.current = null
-      }
-    }
-  }, [map, center, accuracy])
-
-  return null
-}
+import DateTimePickerField from '../components/ui/DateTimePickerField.jsx'
+import {
+  GoogleInteractiveLocationMap,
+  PlacesSearchInner,
+  reverseGeocodeLocation
+} from '../components/maps/GoogleMaps.jsx'
+import { useGoogleMapsKey } from '../hooks/useGoogleMapsKey.js'
+import { formatIssueAge } from '../utils/formatters.js'
 
 function ReportIssuePage() {
   const [category, setCategory] = useState('PUBLIC_TAP_LEAK')
@@ -146,8 +28,9 @@ function ReportIssuePage() {
   const [latitude, setLatitude] = useState(12.9716)
   const [longitude, setLongitude] = useState(77.5946)
   const [photo, setPhoto] = useState(null)
-  const [mapFailed, setMapFailed] = useState(!GOOGLE_MAPS_API_KEY)
-  const [placesError, setPlacesError] = useState(null)
+
+  const mapsKey = useGoogleMapsKey()
+  const [mapFailed, setMapFailed] = useState(false)
 
   const [useCurrentLocation, setUseCurrentLocation] = useState(false)
   const [geoLoading, setGeoLoading] = useState(false)
@@ -159,28 +42,16 @@ function ReportIssuePage() {
   const [error, setError] = useState(null)
   const navigate = useNavigate()
 
-  async function reverseGeocode(lat, lng) {
-    if (!window.google?.maps?.importLibrary) return
-    try {
-      const { Geocoder } = await window.google.maps.importLibrary('geocoding')
-      const geocoder = new Geocoder()
-      geocoder.geocode({ location: { lat, lng } }, (results, status) => {
-        if (status === 'OK' && results?.length > 0) {
-          setAddress(results[0].formatted_address)
-          const comp = results[0].address_components?.find((c) =>
-            c.types?.some((t) =>
-              t === 'point_of_interest' || t === 'sublocality_level_1' || t === 'sublocality' || t === 'neighborhood'
-            )
-          )
-          if (comp) {
-            setLandmark(comp.long_name)
-          }
-        }
-      })
-    } catch {
-      // Ignore reverse geocode failure; manual entry still works
+  useEffect(() => {
+    const prevAuthFailure = window.gm_authFailure
+    window.gm_authFailure = () => {
+      setMapFailed(true)
+      if (typeof prevAuthFailure === 'function') prevAuthFailure()
     }
-  }
+    return () => {
+      window.gm_authFailure = prevAuthFailure
+    }
+  }, [])
 
   function handleLocationToggle(checked) {
     setUseCurrentLocation(checked)
@@ -200,15 +71,24 @@ function ReportIssuePage() {
 
     setGeoLoading(true)
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
         const lat = pos.coords.latitude
         const lng = pos.coords.longitude
         setLatitude(lat)
         setLongitude(lng)
         setAccuracy(Math.round(pos.coords.accuracy))
         setMapZoom(16)
+
+        const resolved = await reverseGeocodeLocation(lat, lng)
+        if (resolved?.address) {
+          setAddress(resolved.address)
+          if (resolved.landmark) {
+            setLandmark(resolved.landmark)
+          }
+        } else {
+          setGeoError('Location detected, but address lookup failed. You can enter the address manually.')
+        }
         setGeoLoading(false)
-        reverseGeocode(lat, lng)
       },
       (err) => {
         setGeoLoading(false)
@@ -220,10 +100,10 @@ function ReportIssuePage() {
         } else if (err.code === err.TIMEOUT) {
           setGeoError('Location request timed out. Please pick the spot manually.')
         } else {
-          setGeoError('Could not detect location. Please pick the spot manually.')
+          setGeoError('Failed to detect location. Please pick the spot manually.')
         }
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 10000 }
     )
   }
 
@@ -266,16 +146,18 @@ function ReportIssuePage() {
     }
   }
 
-  const currentCenter = { lat: Number(latitude), lng: Number(longitude) }
+  const googleReady = !mapFailed && Boolean(mapsKey)
 
   return (
-    <PageContainer>
-      <div className="row justify-content-center">
-        <div className="col-lg-8">
+    <PageContainer
+      title="Report Water Leakage"
+      subtitle="Search an address in India, use your current location, or pin the leak on Google Maps"
+    >
+      <div className="row">
+        <div className="col-12 col-xl-10">
           <Card>
-            <h1 className="h4 fw-bold mb-3">Report a Water-Loss Issue</h1>
+            <h2 className="h5 fw-bold mb-3">Incident Details &amp; Location</h2>
             {error && <Alert variant="danger">{error}</Alert>}
-            {placesError && <Alert variant="warning" className="py-2 small">{placesError}</Alert>}
             <form onSubmit={handleSubmit}>
               <Input
                 label="Category"
@@ -301,22 +183,25 @@ function ReportIssuePage() {
                 />
               </div>
 
-              {!mapFailed && GOOGLE_MAPS_API_KEY ? (
+              {googleReady ? (
                 <APIProvider
-                  apiKey={GOOGLE_MAPS_API_KEY}
+                  apiKey={mapsKey}
                   libraries={['places', 'geocoding']}
                   onError={() => setMapFailed(true)}
                 >
-                  <PlacesAddressInput
+                  <PlacesSearchInner
+                    id="address-search"
+                    label="Address (search or autofill with current location)"
                     address={address}
                     onAddressChange={setAddress}
-                    onPlaceSelect={(formatted, lat, lng) => {
+                    onPlaceSelect={(formatted, lat, lng, displayName) => {
                       setAddress(formatted)
+                      if (displayName && !landmark) setLandmark(displayName)
                       setLatitude(lat)
                       setLongitude(lng)
+                      setAccuracy(null)
                       setMapZoom(16)
                     }}
-                    onPlacesError={setPlacesError}
                   />
 
                   <Input
@@ -346,7 +231,7 @@ function ReportIssuePage() {
                       </div>
                     </div>
 
-                    {geoLoading && <Loader message="Detecting your location..." />}
+                    {geoLoading && <Loader message="Detecting location and filling address..." />}
                     {geoError && <Alert variant="warning" className="py-2 small">{geoError}</Alert>}
                     {accuracy !== null && !geoLoading && (
                       <div className="small text-muted mb-2">
@@ -354,30 +239,16 @@ function ReportIssuePage() {
                       </div>
                     )}
 
-                    <div style={{ height: '280px', borderRadius: '0.5rem', overflow: 'hidden' }}>
-                      <Map
-                        defaultCenter={currentCenter}
-                        defaultZoom={mapZoom}
-                        onClick={(ev) => {
-                          if (ev.detail?.latLng) {
-                            setLatitude(ev.detail.latLng.lat)
-                            setLongitude(ev.detail.latLng.lng)
-                          }
-                        }}
-                      >
-                        <MapController center={currentCenter} zoom={mapZoom} accuracy={accuracy} />
-                        <Marker
-                          position={currentCenter}
-                          draggable
-                          onDragEnd={(ev) => {
-                            if (ev.latLng) {
-                              setLatitude(ev.latLng.lat())
-                              setLongitude(ev.latLng.lng())
-                            }
-                          }}
-                        />
-                      </Map>
-                    </div>
+                    <GoogleInteractiveLocationMap
+                      latitude={latitude}
+                      longitude={longitude}
+                      zoom={mapZoom}
+                      accuracy={accuracy}
+                      onPositionChange={(lat, lng) => {
+                        setLatitude(lat)
+                        setLongitude(lng)
+                      }}
+                    />
                   </div>
                 </APIProvider>
               ) : (
@@ -396,6 +267,27 @@ function ReportIssuePage() {
                     value={landmark}
                     onChange={(e) => setLandmark(e.target.value)}
                   />
+                  <div className="mb-3">
+                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                      <span className="small text-aqs-secondary">
+                        Configure Google Maps API key in backend application.properties, or use current location / manual coordinates:
+                      </span>
+                      <div className="form-check form-switch mb-0">
+                        <input
+                          className="form-check-input"
+                          type="checkbox"
+                          id="useCurrentLocationFallback"
+                          checked={useCurrentLocation}
+                          onChange={(e) => handleLocationToggle(e.target.checked)}
+                        />
+                        <label className="form-check-label small" htmlFor="useCurrentLocationFallback">
+                          Use my current location
+                        </label>
+                      </div>
+                    </div>
+                    {geoLoading && <Loader message="Detecting location and filling address..." />}
+                    {geoError && <Alert variant="warning" className="py-2 small">{geoError}</Alert>}
+                  </div>
                   <div className="row">
                     <div className="col-md-6">
                       <Input
@@ -427,12 +319,22 @@ function ReportIssuePage() {
 
               <div className="row">
                 <div className="col-md-6">
-                  <Input
+                  <DateTimePickerField
+                    id="observed-at"
                     label="Observed At"
-                    type="datetime-local"
                     value={observedAt}
-                    onChange={(e) => setObservedAt(e.target.value)}
-                    required
+                    onChange={setObservedAt}
+                    presets={[
+                      { label: 'Now', offsetMinutes: 0 },
+                      { label: '-15m', offsetMinutes: -15 },
+                      { label: '-1h', offsetMinutes: -60 },
+                      { label: '-1d', offsetMinutes: -1440 }
+                    ]}
+                    helper={
+                      <>
+                        Issue age since observed: <strong>{formatIssueAge(observedAt)}</strong>
+                      </>
+                    }
                   />
                 </div>
                 <div className="col-md-6">
@@ -451,13 +353,10 @@ function ReportIssuePage() {
                       required
                     >
                       <option value="">Select severity...</option>
-                      <option value="LOW">Low — minor drip</option>
-                      <option value="MEDIUM">Medium — steady leak</option>
-                      <option value="HIGH">High — heavy flow or road flooding</option>
+                      <option value="LOW">Low</option>
+                      <option value="MEDIUM">Medium</option>
+                      <option value="HIGH">High</option>
                     </select>
-                    <div className="form-text">
-                      Low: minor drip | Medium: steady leak | High: heavy flow or road flooding
-                    </div>
                     {severityError && <div className="invalid-feedback">{severityError}</div>}
                   </div>
                 </div>

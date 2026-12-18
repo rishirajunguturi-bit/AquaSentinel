@@ -14,11 +14,19 @@ import CoordinatorIssueDetailPage from './pages/CoordinatorIssueDetailPage.jsx'
 import TechnicianWorkOrderDetailPage from './pages/TechnicianWorkOrderDetailPage.jsx'
 import NotificationsPage from './pages/NotificationsPage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
+import AdminManagementPage from './pages/AdminManagementPage.jsx'
+import CoordinatorInvitePage from './pages/CoordinatorInvitePage.jsx'
 import {
   ReporterDashboard,
   CoordinatorDashboard,
   TechnicianDashboard
 } from './pages/DashboardPages.jsx'
+import {
+  AnalyticsMapPage,
+  DuplicateDetectionPage,
+  TechnicianDispatchPage,
+  WorkflowAutomationPage
+} from './pages/CoordinatorConsolePages.jsx'
 
 function App() {
   useEffect(() => {
@@ -41,11 +49,12 @@ function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/coordinator/login" element={<CoordinatorLoginPage />} />
+        <Route path="/coordinator/invite" element={<CoordinatorInvitePage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route
           path="/reporter"
           element={
-            <ProtectedRoute allowedRoles={['REPORTER']}>
+            <ProtectedRoute allowedRoles={['REPORTER']} requireProfileComplete>
               <ReporterDashboard />
             </ProtectedRoute>
           }
@@ -53,7 +62,7 @@ function App() {
         <Route
           path="/reporter/report"
           element={
-            <ProtectedRoute allowedRoles={['REPORTER']}>
+            <ProtectedRoute allowedRoles={['REPORTER']} requireProfileComplete>
               <ReportIssuePage />
             </ProtectedRoute>
           }
@@ -61,7 +70,7 @@ function App() {
         <Route
           path="/reporter/reports"
           element={
-            <ProtectedRoute allowedRoles={['REPORTER']}>
+            <ProtectedRoute allowedRoles={['REPORTER']} requireProfileComplete>
               <MyReportsPage />
             </ProtectedRoute>
           }
@@ -69,7 +78,7 @@ function App() {
         <Route
           path="/reporter/issues/:id"
           element={
-            <ProtectedRoute allowedRoles={['REPORTER']}>
+            <ProtectedRoute allowedRoles={['REPORTER']} requireProfileComplete>
               <IssueDetailPage />
             </ProtectedRoute>
           }
@@ -77,23 +86,63 @@ function App() {
         <Route
           path="/coordinator"
           element={
-            <ProtectedRoute allowedRoles={['COORDINATOR']}>
+            <ProtectedRoute allowedRoles={['COORDINATOR']} requireProfileComplete>
               <CoordinatorDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/coordinator/duplicates"
+          element={
+            <ProtectedRoute allowedRoles={['COORDINATOR']} requireProfileComplete>
+              <DuplicateDetectionPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/coordinator/dispatch"
+          element={
+            <ProtectedRoute allowedRoles={['COORDINATOR']} requireProfileComplete>
+              <TechnicianDispatchPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/coordinator/analytics"
+          element={
+            <ProtectedRoute allowedRoles={['COORDINATOR']} requireProfileComplete>
+              <AnalyticsMapPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/coordinator/automation"
+          element={
+            <ProtectedRoute allowedRoles={['COORDINATOR']} requireProfileComplete>
+              <WorkflowAutomationPage />
             </ProtectedRoute>
           }
         />
         <Route
           path="/coordinator/issues/:id"
           element={
-            <ProtectedRoute allowedRoles={['COORDINATOR']}>
+            <ProtectedRoute allowedRoles={['COORDINATOR']} requireProfileComplete>
               <CoordinatorIssueDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/coordinator/admin"
+          element={
+            <ProtectedRoute allowedRoles={['COORDINATOR']} requirePrimaryCoordinator requireProfileComplete>
+              <AdminManagementPage />
             </ProtectedRoute>
           }
         />
         <Route
           path="/technician"
           element={
-            <ProtectedRoute allowedRoles={['TECHNICIAN']}>
+            <ProtectedRoute allowedRoles={['TECHNICIAN']} requireProfileComplete>
               <TechnicianDashboard />
             </ProtectedRoute>
           }
@@ -117,7 +166,7 @@ function App() {
         <Route
           path="/technician/work-orders/:id"
           element={
-            <ProtectedRoute allowedRoles={['TECHNICIAN']}>
+            <ProtectedRoute allowedRoles={['TECHNICIAN']} requireProfileComplete>
               <TechnicianWorkOrderDetailPage />
             </ProtectedRoute>
           }

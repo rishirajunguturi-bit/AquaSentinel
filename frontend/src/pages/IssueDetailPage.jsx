@@ -8,7 +8,8 @@ import Loader from '../components/ui/Loader.jsx'
 import Alert from '../components/ui/Alert.jsx'
 import Button from '../components/ui/Button.jsx'
 import Input from '../components/ui/Input.jsx'
-import { formatEnum, formatIssueId, formatNotificationMessage } from '../utils/formatters.js'
+import { GoogleReadOnlyIssueMap } from '../components/maps/GoogleMaps.jsx'
+import { formatEnum, formatIssueAge, formatIssueId, formatNotificationMessage } from '../utils/formatters.js'
 
 function ProtectedPhoto({ url }) {
   const [src, setSrc] = useState(null)
@@ -92,9 +93,12 @@ function IssueDetailPage() {
   }
 
   return (
-    <PageContainer>
+    <PageContainer
+      title={issue ? `${formatIssueId(issue.id)} — ${formatEnum(issue.category)}` : 'Issue Tracking'}
+      subtitle={issue?.address || ''}
+    >
       <div className="mb-3">
-        <Link to="/reporter" className="text-decoration-none">
+        <Link to="/reporter" className="btn btn-aqs-outline btn-sm">
           &larr; Back to Dashboard
         </Link>
       </div>
@@ -116,7 +120,20 @@ function IssueDetailPage() {
                   <div className="text-muted small">Landmark: {issue.landmark}</div>
                 )}
               </div>
-              <div className="d-flex gap-2 align-items-center">
+              <div className="d-flex gap-2 align-items-center flex-wrap">
+                {issue.mlVerificationStatus && (
+                  <span
+                    className={`aqs-pill ${
+                      issue.mlVerificationStatus === 'POSITIVE'
+                        ? 'aqs-pill-success'
+                        : 'aqs-pill-warning'
+                    }`}
+                  >
+                    {issue.mlVerificationStatus === 'POSITIVE'
+                      ? 'Leak Verified (ML)'
+                      : 'Pending Manual Review'}
+                  </span>
+                )}
                 {issue.severity && (
                   <span className="badge bg-secondary">
                     Reporter&apos;s severity: {formatEnum(issue.severity)}
@@ -130,7 +147,8 @@ function IssueDetailPage() {
               <p className="mb-0">{issue.description}</p>
             </div>
             <div className="small text-secondary mb-3">
-              Coordinates: {issue.latitude}, {issue.longitude} | Reopen count: {issue.reopenCount}
+              Age: <strong>{formatIssueAge(issue.createdAt)}</strong>
+              {issue.createdAt && ` (Reported ${new Date(issue.createdAt).toLocaleString()})`} | Coordinates: {issue.latitude}, {issue.longitude} | Reopen count: {issue.reopenCount}
             </div>
 
             {issue.status === 'DUPLICATE' ? (
@@ -172,6 +190,10 @@ function IssueDetailPage() {
                 ))}
               </div>
             )}
+
+            <div className="mt-3">
+              <GoogleReadOnlyIssueMap latitude={issue.latitude} longitude={issue.longitude} height="220px" />
+            </div>
           </Card>
 
           {issue.resolution && (

@@ -30,6 +30,8 @@
 | `GET` | `/api/users/technicians` | List technicians for assignment |
 | `GET` | `/api/notifications` | List user notifications |
 | `PATCH` | `/api/notifications/{id}/read` | Mark notification as read |
+| `GET` | `/api/geo/search?q=` | Search Indian addresses via backend Photon adapter (cached, rate-limited) |
+| `GET` | `/api/geo/reverse?lat=&lng=` | Reverse-geocode coordinates via backend Nominatim adapter (1 req/s, cached) |
 | `GET` | `/api/reports/export` | Export report data as CSV |
 
 ## Standard Error Codes

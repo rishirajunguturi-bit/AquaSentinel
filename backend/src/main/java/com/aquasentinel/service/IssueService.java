@@ -1,11 +1,9 @@
 package com.aquasentinel.service;
 
-import com.aquasentinel.dto.CreateIssueRequest;
-import com.aquasentinel.dto.FeedbackRequest;
-import com.aquasentinel.dto.IssueResponse;
-import com.aquasentinel.dto.ReopenRequest;
+import com.aquasentinel.dto.*;
 import com.aquasentinel.entity.*;
 import com.aquasentinel.repository.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -29,6 +27,8 @@ public class IssueService {
     private final UserRepository userRepository;
     private final FileStorageService fileStorageService;
     private final NotificationService notificationService;
+    private LeakMlAnalyzer leakMlAnalyzer;
+    private CoordinatorService coordinatorService;
 
     public IssueService(
             WaterIssueRepository issueRepository,
@@ -51,15 +51,44 @@ public class IssueService {
         this.notificationService = notificationService;
     }
 
+    @Autowired
+    public IssueService(
+            WaterIssueRepository issueRepository,
+            IssueMediaRepository mediaRepository,
+            IssueEventRepository eventRepository,
+            FeedbackRepository feedbackRepository,
+            WorkOrderRepository workOrderRepository,
+            ResolutionRepository resolutionRepository,
+            UserRepository userRepository,
+            FileStorageService fileStorageService,
+            NotificationService notificationService,
+            @Autowired(required = false) LeakMlAnalyzer leakMlAnalyzer,
+            @Autowired(required = false) CoordinatorService coordinatorService) {
+        this(issueRepository, mediaRepository, eventRepository, feedbackRepository,
+                workOrderRepository, resolutionRepository, userRepository, fileStorageService, notificationService);
+        this.leakMlAnalyzer = leakMlAnalyzer;
+        this.coordinatorService = coordinatorService;
+    }
+
     public Long getUserIdByEmail(String email) {
-        return userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"))
-                .getId();
+        return getActiveUserByEmail(email).getId();
+    }
+
+    private User getActiveUserByEmail(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        if (user.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Your account is " + user.getAccountStatus().name().toLowerCase() + " and cannot perform this action");
+        }
+        return user;
     }
 
     @Transactional
     public IssueResponse createIssue(CreateIssueRequest req, String reporterEmail) {
-        Long reporterId = getUserIdByEmail(reporterEmail);
+        User reporter = getActiveUserByEmail(reporterEmail);
+        ProfileCompletionHelper.assertComplete(reporter);
+        Long reporterId = reporter.getId();
 
         WaterIssue issue = new WaterIssue();
         issue.setReporterId(reporterId);
@@ -102,7 +131,75 @@ public class IssueService {
         media.setUploadedAt(Instant.now());
 
         IssueMedia saved = mediaRepository.save(media);
+
+        if (leakMlAnalyzer != null) {
+            try {
+                byte[] imageBytes = file.getBytes();
+                MlAnalysisResult ml = leakMlAnalyzer.analyzeImage(imageBytes);
+                issue.setMlVerificationStatus(ml.verificationStatus());
+                issue.setMlLeakProbability(ml.positiveProbability());
+                issue.setMlManualReviewRequired(ml.manualReviewRequired());
+                issue.setMlModerationStatus(ml.manualReviewRequired() ? "PENDING_VERIFICATION" : "NONE");
+                issue.setMlModelVersion(ml.modelVersion());
+                issue.setMlEmbedding(ml.embeddingVector());
+                issueRepository.save(issue);
+
+                long confidencePct = Math.round(ml.positiveProbability() * 100);
+                String mlNote = ml.manualReviewRequired()
+                        ? String.format("ML leakage check: %s (%d%% confidence) — sent for manual review",
+                                ml.verificationStatus(), confidencePct)
+                        : String.format("ML leakage check: %s (%d%% confidence)",
+                                ml.verificationStatus(), confidencePct);
+
+                IssueEvent mlEvent = new IssueEvent();
+                mlEvent.setIssue(issue);
+                mlEvent.setActorId(reporterId);
+                mlEvent.setOldStatus(issue.getStatus());
+                mlEvent.setNewStatus(issue.getStatus());
+                mlEvent.setNote(mlNote);
+                eventRepository.save(mlEvent);
+
+                if (ml.manualReviewRequired()) {
+                    notifyMatchingCoordinators(
+                            issue,
+                            "Issue #" + issue.getId() + " photo flagged as " + ml.verificationStatus()
+                                    + " (" + confidencePct + "%) — coordinator verification required before any strike.",
+                            "ML_REVIEW",
+                            "NEGATIVE".equals(ml.verificationStatus()) ? NotificationPriority.URGENT : NotificationPriority.HIGH
+                    );
+                }
+            } catch (Exception ignored) {
+                // Storage already succeeded; ML error must not block issue evidence upload
+            }
+        }
+
+        if (coordinatorService != null) {
+            try {
+                List<DuplicateCandidateResponse> dupes = coordinatorService.getDuplicateCandidates(issue.getId());
+                if (!dupes.isEmpty()) {
+                    DuplicateCandidateResponse top = dupes.get(0);
+                    notifyMatchingCoordinators(
+                            issue,
+                            String.format("Possible duplicate detected: Issue #%d matches #%d (%s).",
+                                    issue.getId(), top.id(), top.matchReason()),
+                            "DUPLICATE_ALERT",
+                            NotificationPriority.HIGH
+                    );
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
         return new IssueResponse.MediaItem(saved.getId(), saved.getFileUrl(), saved.getMediaType(), saved.getUploadedAt());
+    }
+
+    private void notifyMatchingCoordinators(WaterIssue issue, String message, String type, NotificationPriority priority) {
+        List<User> coordinators = userRepository.findByRole(Role.COORDINATOR);
+        for (User coordinator : coordinators) {
+            if (RegionScopeHelper.matchesIssueRegion(coordinator, issue)) {
+                notificationService.notifyUser(coordinator.getId(), message, type, priority);
+            }
+        }
     }
 
     public Page<IssueResponse> getMyIssues(String reporterEmail, IssueStatus status, Pageable pageable) {
@@ -158,6 +255,7 @@ public class IssueService {
 
     private void assertCanViewIssue(WaterIssue issue, User caller) {
         if (caller.getRole() == Role.COORDINATOR) {
+            RegionScopeHelper.assertCanManageIssue(caller, issue);
             return;
         }
         if (caller.getRole() == Role.REPORTER && issue.getReporterId().equals(caller.getId())) {
@@ -257,9 +355,10 @@ public class IssueService {
                         feedback.getId(), feedback.getCycle(), feedback.getRating(), feedback.getComment(), feedback.getCreatedAt())
                 : null;
 
-        String reporterName = userRepository.findById(issue.getReporterId())
-                .map(User::getName)
-                .orElse("Unknown");
+        User reporter = userRepository.findById(issue.getReporterId()).orElse(null);
+        String reporterName = reporter != null ? reporter.getName() : "Unknown";
+        int reporterViolations = reporter != null ? reporter.getViolationCount() : 0;
+        String reporterStatus = reporter != null ? reporter.getAccountStatus().name() : AccountStatus.ACTIVE.name();
 
         return new IssueResponse(
                 issue.getId(),
@@ -282,7 +381,18 @@ public class IssueService {
                 eventItems,
                 feedbackItem,
                 activeAssignment,
-                resolution
+                resolution,
+                issue.getMlVerificationStatus(),
+                issue.getMlLeakProbability(),
+                issue.isMlManualReviewRequired(),
+                TriageSuggestionHelper.modelVersion(issue, leakMlAnalyzer),
+                TriageSuggestionHelper.supportsSeverity(leakMlAnalyzer),
+                TriageSuggestionHelper.severityNote(leakMlAnalyzer),
+                TriageSuggestionHelper.suggestPriority(issue, leakMlAnalyzer),
+                issue.getMlModerationStatus(),
+                issue.getMlModerationNote(),
+                reporterViolations,
+                reporterStatus
         );
     }
 }

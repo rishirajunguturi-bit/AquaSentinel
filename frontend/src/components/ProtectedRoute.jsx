@@ -1,4 +1,4 @@
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 
 function isTokenValid(token) {
@@ -14,8 +14,14 @@ function isTokenValid(token) {
   }
 }
 
-function ProtectedRoute({ allowedRoles, children }) {
+function ProtectedRoute({
+  allowedRoles,
+  requirePrimaryCoordinator = false,
+  requireProfileComplete = false,
+  children
+}) {
   const { user, logout } = useAuth()
+  const location = useLocation()
   const token = localStorage.getItem('token')
 
   if (!user || !isTokenValid(token)) {
@@ -34,6 +40,20 @@ function ProtectedRoute({ allowedRoles, children }) {
         </div>
       </div>
     )
+  }
+
+  if (requirePrimaryCoordinator && !user.primaryCoordinator) {
+    return (
+      <div className="container py-5">
+        <div className="alert alert-danger">
+          <strong>403 Forbidden:</strong> Only the Primary Coordinator (Super Admin) can access this console.
+        </div>
+      </div>
+    )
+  }
+
+  if (requireProfileComplete && user.profileComplete === false && location.pathname !== '/profile') {
+    return <Navigate to="/profile?onboarding=1" replace />
   }
 
   return children

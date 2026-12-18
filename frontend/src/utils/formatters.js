@@ -16,11 +16,21 @@ const ENUM_TOKENS = [
   'LOW',
   'MEDIUM',
   'HIGH',
+  'CRITICAL',
   'REPORTER',
   'COORDINATOR',
   'TECHNICIAN',
   'NORMAL',
-  'URGENT'
+  'URGENT',
+  'ACTIVE',
+  'SUSPENDED',
+  'BANNED',
+  'FIRST_WARNING',
+  'FINAL_WARNING',
+  'PERMANENT_BAN',
+  'PENDING_VERIFICATION',
+  'APPROVED_GENUINE',
+  'CONFIRMED_FAKE'
 ]
 
 export function formatEnum(value) {
@@ -44,4 +54,25 @@ export function formatNotificationMessage(message) {
     formatted = formatted.replace(regex, formatEnum(token))
   }
   return formatted
+}
+
+export function formatIssueAge(startDate, endDate = null) {
+  if (!startDate) return '—'
+  const startMs = new Date(startDate).getTime()
+  const endMs = endDate ? new Date(endDate).getTime() : Date.now()
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return '—'
+
+  const diffMinutes = Math.max(0, Math.floor((endMs - startMs) / 60000))
+  if (diffMinutes < 1) return 'Just now'
+  if (diffMinutes < 60) return `${diffMinutes}m`
+
+  const totalHours = Math.floor(diffMinutes / 60)
+  const remMinutes = diffMinutes % 60
+  if (totalHours < 24) {
+    return remMinutes > 0 ? `${totalHours}h ${remMinutes}m` : `${totalHours}h`
+  }
+
+  const days = Math.floor(totalHours / 24)
+  const remHours = totalHours % 24
+  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`
 }

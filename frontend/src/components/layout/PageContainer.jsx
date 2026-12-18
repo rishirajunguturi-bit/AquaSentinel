@@ -3,85 +3,217 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Navbar from './Navbar.jsx'
 import axiosClient from '../../api/axiosClient.js'
 import { useAuth } from '../../context/AuthContext.jsx'
-import StatusBadge from '../ui/StatusBadge.jsx'
+import {
+  IconBell,
+  IconChart,
+  IconCopy,
+  IconCpu,
+  IconDrop,
+  IconFileText,
+  IconGrid,
+  IconLogOut,
+  IconMapPin,
+  IconShield,
+  IconWrench
+} from '../ui/Icons.jsx'
 
-function PageContainer({ children, className = '' }) {
-  const { user, logout } = useAuth()
+function getInitials(name) {
+  if (!name) return 'U'
+  const parts = String(name).trim().split(/\s+/)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[1][0]).toUpperCase()
+}
+
+function getRoleSubtitle(role, isPrimary, regionLabel) {
+  if (role === 'COORDINATOR') {
+    return isPrimary
+      ? 'Primary Coordinator (Super Admin)'
+      : `Sub-Coordinator · ${regionLabel || 'Regional'}`
+  }
+  if (role === 'TECHNICIAN') return 'Field Technician'
+  return 'Citizen Reporter'
+}
+
+function getPortalSubtitle(role) {
+  if (role === 'COORDINATOR') return 'Water Loss Ops'
+  if (role === 'TECHNICIAN') return 'Field Operations'
+  return 'Citizen Portal'
+}
+
+function PageContainer({
+  children,
+  className = '',
+  title = '',
+  subtitle = '',
+  headerRight = null,
+  fullBleed = false
+}) {
+  const { user, updateUserProfile, logout } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
-  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [avatarSrc, setAvatarSrc] = useState(null)
-  const timerRef = useRef(null)
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [profileMeta, setProfileMeta] = useState(null)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const collapseTimerRef = useRef(null)
 
   useEffect(() => {
-    if (!user) return
-    let active = true
-    let objectUrl = null
-    async function loadAvatar() {
-      try {
-        const prof = await axiosClient.get('/api/users/me/profile')
-        if (prof.data?.avatarUrl) {
-          const img = await axiosClient.get(prof.data.avatarUrl, { responseType: 'blob' })
-          objectUrl = URL.createObjectURL(img.data)
-          if (active) setAvatarSrc(objectUrl)
-        }
-      } catch {
-        // Ignore avatar load error
-      }
-    }
-    loadAvatar()
     return () => {
-      active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      if (collapseTimerRef.current) clearTimeout(collapseTimerRef.current)
     }
-  }, [user?.id, location.pathname])
+  }, [])
 
-  const useSidebar =
-    user?.role === 'COORDINATOR' ||
-    user?.role === 'TECHNICIAN' ||
-    user?.role === 'REPORTER'
+  function handleSidebarEnter() {
+    if (collapseTimerRef.current) {
+      clearTimeout(collapseTimerRef.current)
+      collapseTimerRef.current = null
+    }
+    setSidebarCollapsed(false)
+  }
 
-  function scheduleSidebar(open) {
-    if (timerRef.current) clearTimeout(timerRef.current)
-    timerRef.current = setTimeout(() => {
-      setSidebarOpen(open)
+  function handleMainEnter() {
+    if (collapseTimerRef.current) clearTimeout(collapseTimerRef.current)
+    collapseTimerRef.current = setTimeout(() => {
+      setSidebarCollapsed(true)
     }, 180)
   }
 
+  useEffect(() => {
+    if (!user || fullBleed) return
+    let active = true
+    let objectUrl = null
+
+    async function loadSidebarData() {
+      try {
+        const [profRes, notifRes] = await Promise.all([
+          axiosClient.get('/api/users/me/profile').catch(() => null),
+          axiosClient.get('/api/notifications').catch(() => null)
+        ])
+        if (active && notifRes?.data) {
+          setUnreadCount((notifRes.data || []).filter((n) => !n.read).length)
+        }
+        if (active && profRes?.data) {
+          setProfileMeta(profRes.data)
+          const p = profRes.data
+          const nextComplete =
+            typeof p.profileComplete === 'boolean'
+              ? p.profileComplete
+              : Boolean(p.phone && p.baseAddress)
+          if (
+            Boolean(p.primaryCoordinator) !== Boolean(user?.primaryCoordinator) ||
+            (p.assignedState || null) !== (user?.assignedState || null) ||
+            (p.assignedDistrict || null) !== (user?.assignedDistrict || null) ||
+            (p.violationCount ?? 0) !== (user?.violationCount ?? 0) ||
+            nextComplete !== user?.profileComplete
+          ) {
+            updateUserProfile({ ...p, profileComplete: nextComplete })
+          }
+        }
+        if (active && profRes?.data?.avatarUrl) {
+          const img = await axiosClient.get(profRes.data.avatarUrl, { responseType: 'blob' })
+          objectUrl = URL.createObjectURL(img.data)
+          if (active) setAvatarSrc(objectUrl)
+        } else if (active) {
+          setAvatarSrc(null)
+        }
+      } catch {
+        // Ignore sidebar fetch error
+      }
+    }
+
+    loadSidebarData()
+
+    function handleNotifSync() {
+      axiosClient
+        .get('/api/notifications')
+        .then((res) => {
+          if (active && res?.data) {
+            setUnreadCount((res.data || []).filter((n) => !n.read).length)
+          }
+        })
+        .catch(() => {})
+    }
+    window.addEventListener('notifications-updated', handleNotifSync)
+
+    return () => {
+      active = false
+      window.removeEventListener('notifications-updated', handleNotifSync)
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [user?.id, location.pathname, fullBleed])
+
+  const useSidebar =
+    !fullBleed &&
+    (user?.role === 'COORDINATOR' || user?.role === 'TECHNICIAN' || user?.role === 'REPORTER')
+
   function handleLogout() {
+    const isCoord = user?.role === 'COORDINATOR'
     logout()
-    navigate(user?.role === 'COORDINATOR' ? '/coordinator/login' : '/login')
+    navigate(isCoord ? '/coordinator/login' : '/login')
   }
 
   if (!useSidebar) {
     return (
-      <div className="min-vh-100 d-flex flex-column">
+      <div className="min-vh-100 d-flex flex-column" style={{ backgroundColor: 'var(--aqs-bg)' }}>
         <Navbar />
-        <main className={`container py-4 py-md-5 flex-grow-1 ${className}`.trim()}>
-          <div key={location.pathname} className="aqua-page-enter">
+        {fullBleed ? (
+          <main key={location.pathname} className={`flex-grow-1 aqua-page-enter ${className}`.trim()}>
             {children}
-          </div>
-        </main>
+          </main>
+        ) : (
+          <main className={`container py-4 py-md-5 flex-grow-1 ${className}`.trim()}>
+            <div key={location.pathname} className="aqua-page-enter">
+              {children}
+            </div>
+          </main>
+        )}
       </div>
     )
   }
 
+  const isPrimaryCoordinator = Boolean(
+    profileMeta?.primaryCoordinator ?? user?.primaryCoordinator
+  )
+  const assignedRegionLabel =
+    profileMeta?.assignedDistrict ||
+    profileMeta?.assignedState ||
+    user?.assignedDistrict ||
+    user?.assignedState ||
+    ''
+
+  const groupLabel =
+    user.role === 'COORDINATOR'
+      ? isPrimaryCoordinator
+        ? 'SUPER ADMIN CONSOLE'
+        : 'REGIONAL COORDINATOR'
+      : user.role === 'TECHNICIAN'
+        ? 'TECHNICIAN CONSOLE'
+        : 'CITIZEN PORTAL'
+
+  const coordinatorNavItems = [
+    { to: '/coordinator', label: 'Overview & Issues', icon: <IconGrid /> },
+    { to: '/coordinator/duplicates', label: 'Duplicate Detection', icon: <IconCopy /> },
+    { to: '/coordinator/dispatch', label: 'Technician Dispatch', icon: <IconWrench /> },
+    { to: '/coordinator/analytics', label: 'Analytics & Map', icon: <IconChart /> },
+    { to: '/coordinator/automation', label: 'Workflow Automation', icon: <IconCpu /> }
+  ]
+  if (isPrimaryCoordinator) {
+    coordinatorNavItems.push({
+      to: '/coordinator/admin',
+      label: 'Admin & Access Control',
+      icon: <IconShield />
+    })
+  }
+
   const navItems =
     user.role === 'COORDINATOR'
-      ? [
-          { to: '/coordinator', label: 'Triage Board' },
-          { to: '/notifications', label: 'Inbox' }
-        ]
+      ? coordinatorNavItems
       : user.role === 'TECHNICIAN'
-        ? [
-            { to: '/technician', label: 'My Jobs' },
-            { to: '/notifications', label: 'Inbox' }
-          ]
+        ? [{ to: '/technician', label: 'Assigned Work Orders', icon: <IconWrench /> }]
         : [
-            { to: '/reporter', label: 'Dashboard' },
-            { to: '/reporter/report', label: 'Report a Leak' },
-            { to: '/reporter/reports', label: 'My Reports' },
-            { to: '/notifications', label: 'Inbox' }
+            { to: '/reporter', label: 'Dashboard', icon: <IconGrid /> },
+            { to: '/reporter/report', label: 'Report Leakage', icon: <IconMapPin /> },
+            { to: '/reporter/reports', label: 'My Reports', icon: <IconFileText /> }
           ]
 
   const homePath =
@@ -92,110 +224,125 @@ function PageContainer({ children, className = '' }) {
         : '/reporter'
 
   return (
-    <div className="min-vh-100 d-flex flex-column flex-md-row">
+    <div className="aqs-shell">
       <aside
-        className={`aqua-sidebar p-3 d-flex flex-column justify-content-between ${
-          sidebarOpen ? '' : 'is-collapsed'
-        }`}
-        onMouseEnter={() => scheduleSidebar(true)}
+        className={`aqs-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''}`}
+        onMouseEnter={handleSidebarEnter}
       >
-        {sidebarOpen ? (
-          <>
-            <div>
-              <div className="d-flex justify-content-between align-items-start mb-4 px-2">
-                <Link to={homePath} className="text-white text-decoration-none">
-                  <div className="fw-bold fs-5">AquaSentinel</div>
-                  <div className="small text-white-50">Municipal Operations</div>
-                </Link>
-                <button
-                  type="button"
-                  className="btn btn-sm text-white-50 border-0"
-                  aria-label="Collapse sidebar"
-                  onClick={() => setSidebarOpen(false)}
-                >
-                  &laquo;
-                </button>
-              </div>
-
-              <nav className="nav flex-column gap-1">
-                {navItems.map((item) => (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className={`nav-link ${location.pathname === item.to ? 'active' : ''}`}
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </nav>
+        <Link to={homePath} className="aqs-sidebar-brand d-flex align-items-center gap-2 text-white text-decoration-none px-2 mb-4">
+          <span className="aqs-brand-icon">
+            <IconDrop size={18} />
+          </span>
+          <div className="aqs-sidebar-label">
+            <div className="fw-bold lh-sm text-nowrap" style={{ fontSize: '1rem' }}>
+              AquaSentinel
             </div>
-
-            <div className="mt-4 pt-3 border-top border-secondary">
-              <Link
-                to="/profile"
-                className={`text-decoration-none text-white d-flex align-items-center gap-2 p-2 rounded mb-2 ${
-                  location.pathname === '/profile' ? 'bg-primary bg-opacity-50' : ''
-                }`}
-              >
-                {avatarSrc ? (
-                  <img
-                    src={avatarSrc}
-                    alt={user.name}
-                    className="rounded-circle border border-light"
-                    style={{ width: '36px', height: '36px', objectFit: 'cover', flexShrink: 0 }}
-                  />
-                ) : (
-                  <div
-                    className="rounded-circle bg-info text-dark d-flex align-items-center justify-content-center fw-bold"
-                    style={{ width: '36px', height: '36px', flexShrink: 0 }}
-                  >
-                    {(user.name || 'U').charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <div className="overflow-hidden">
-                  <div className="small fw-semibold text-truncate">{user.name}</div>
-                  <div className="small text-white-50 text-truncate" style={{ fontSize: '0.72rem' }}>
-                    {user.email}
-                  </div>
-                  <span className="badge bg-info text-dark mt-1" style={{ fontSize: '0.68rem' }}>
-                    Edit profile &rarr;
-                  </span>
-                </div>
-              </Link>
-              <div className="d-flex justify-content-between align-items-center">
-                <StatusBadge status={user.role} />
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-light"
-                  onClick={handleLogout}
-                >
-                  Logout
-                </button>
-              </div>
+            <div className="text-nowrap" style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.62)' }}>
+              {getPortalSubtitle(user.role)}
             </div>
-          </>
-        ) : (
-          <div className="d-flex justify-content-center">
-            <button
-              type="button"
-              className="btn btn-sm text-white border-0"
-              aria-label="Expand sidebar"
-              onClick={() => setSidebarOpen(true)}
-            >
-              &#9776;
-            </button>
           </div>
-        )}
+        </Link>
+
+        <div className="aqs-sidebar-group-label">{groupLabel}</div>
+        <nav className="nav flex-column gap-1 mb-4">
+          {navItems.map((item) => {
+            const isActive =
+              location.pathname === item.to ||
+              (item.to === '/coordinator' && location.pathname.startsWith('/coordinator/issues/')) ||
+              (item.to === '/reporter' && location.pathname.startsWith('/reporter/issues/')) ||
+              (item.to === '/technician' && location.pathname.startsWith('/technician/work-orders/'))
+            return (
+              <Link key={item.to} to={item.to} title={item.label} className={`nav-link ${isActive ? 'active' : ''}`}>
+                <span className="aqs-sidebar-nav-icon">{item.icon}</span>
+                <span className="aqs-sidebar-label">{item.label}</span>
+              </Link>
+            )
+          })}
+        </nav>
+
+        <div className="aqs-sidebar-group-label">ACCOUNT</div>
+        <nav className="nav flex-column gap-1 mb-3">
+          <Link
+            to="/notifications"
+            title="Notifications Inbox"
+            className={`nav-link ${location.pathname === '/notifications' ? 'active' : ''}`}
+          >
+            <span className="aqs-sidebar-nav-icon position-relative">
+              <IconBell />
+              {sidebarCollapsed && unreadCount > 0 && <span className="aqs-sidebar-notif-dot" />}
+            </span>
+            <span className="aqs-sidebar-label">Notifications Inbox</span>
+            {unreadCount > 0 && (
+              <span className="badge rounded-pill bg-danger ms-auto aqs-sidebar-label">{unreadCount}</span>
+            )}
+          </Link>
+        </nav>
+
+        <div className="mt-auto pt-3">
+          <Link
+            to="/profile"
+            title={`${user.name} — Profile`}
+            className="aqs-sidebar-usercard d-flex align-items-center gap-2 text-decoration-none text-white mb-2"
+          >
+            {avatarSrc ? (
+              <img
+                src={avatarSrc}
+                alt={user.name}
+                className="rounded-circle"
+                style={{ width: '36px', height: '36px', objectFit: 'cover', flexShrink: 0 }}
+              />
+            ) : (
+              <div
+                className="rounded-circle d-flex align-items-center justify-content-center fw-bold text-white"
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  backgroundColor: 'var(--aqs-primary)',
+                  fontSize: '0.8rem',
+                  flexShrink: 0
+                }}
+              >
+                {getInitials(user.name)}
+              </div>
+            )}
+            <div className="overflow-hidden aqs-sidebar-label">
+              <div className="fw-semibold text-truncate" style={{ fontSize: '0.85rem' }}>
+                {user.name}
+              </div>
+              <div className="text-truncate" style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.62)' }}>
+                {getRoleSubtitle(user.role, isPrimaryCoordinator, assignedRegionLabel)}
+              </div>
+            </div>
+          </Link>
+          <button type="button" title="Sign Out" className="aqs-signout-btn" onClick={handleLogout}>
+            <span className="aqs-sidebar-nav-icon">
+              <IconLogOut size={15} />
+            </span>
+            <span className="aqs-sidebar-label">Sign Out</span>
+          </button>
+        </div>
       </aside>
 
-      <main
-        className={`flex-grow-1 p-3 p-md-4 ${className}`.trim()}
-        onMouseEnter={() => scheduleSidebar(false)}
+      <div
+        className="flex-grow-1 d-flex flex-column min-w-0"
+        onMouseEnter={handleMainEnter}
       >
-        <div key={location.pathname} className="container-fluid aqua-page-enter">
-          {children}
-        </div>
-      </main>
+        {title && (
+          <header className="aqs-topbar d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+              <h1>{title}</h1>
+              {subtitle && <div className="text-aqs-secondary small mt-1">{subtitle}</div>}
+            </div>
+            {headerRight && <div className="d-flex align-items-center gap-2 flex-wrap">{headerRight}</div>}
+          </header>
+        )}
+
+        <main className={`p-3 p-md-4 flex-grow-1 ${className}`.trim()}>
+          <div key={location.pathname} className="aqua-page-enter">
+            {children}
+          </div>
+        </main>
+      </div>
     </div>
   )
 }

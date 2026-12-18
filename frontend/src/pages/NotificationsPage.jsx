@@ -31,8 +31,36 @@ function NotificationsPage() {
   }, [])
 
   async function markRead(id) {
-    await axiosClient.patch(`/api/notifications/${id}/read`)
-    loadNotifications()
+    try {
+      setError(null)
+      await axiosClient.patch(`/api/notifications/${id}/read`)
+      window.dispatchEvent(new Event('notifications-updated'))
+      loadNotifications()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to mark notification as read')
+    }
+  }
+
+  async function markAllRead() {
+    const unread = notifications.filter((n) => !n.read)
+    if (unread.length === 0) return
+    try {
+      setError(null)
+      try {
+        await axiosClient.patch('/api/notifications/read-all')
+      } catch (err) {
+        const status = err.response?.status
+        if (status === 404 || status === 405) {
+          await Promise.all(unread.map((n) => axiosClient.patch(`/api/notifications/${n.id}/read`)))
+        } else {
+          throw err
+        }
+      }
+      window.dispatchEvent(new Event('notifications-updated'))
+      loadNotifications()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to mark all notifications as read')
+    }
   }
 
   const unreadCount = notifications.filter((n) => !n.read).length
@@ -42,30 +70,41 @@ function NotificationsPage() {
   return (
     <PageContainer>
       <div className="row justify-content-center">
-        <div className="col-lg-8">
+        <div className="col-12 col-lg-10 col-xl-9">
           <Card>
-            <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
               <div className="d-flex align-items-center gap-2">
                 <h1 className="h4 fw-bold mb-0">Notifications Inbox</h1>
                 {unreadCount > 0 && (
-                  <span className="badge bg-danger">{unreadCount} unread</span>
+                  <span className="badge rounded-pill bg-danger">{unreadCount} unread</span>
                 )}
               </div>
-              <div className="btn-group btn-group-sm">
-                <button
-                  type="button"
-                  className={`btn ${filter === 'all' ? 'btn-aqua' : 'btn-outline-secondary'}`}
-                  onClick={() => setFilter('all')}
-                >
-                  All ({notifications.length})
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${filter === 'unread' ? 'btn-aqua' : 'btn-outline-secondary'}`}
-                  onClick={() => setFilter('unread')}
-                >
-                  Unread ({unreadCount})
-                </button>
+              <div className="d-flex align-items-center gap-2 flex-wrap">
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-aqs-outline"
+                    onClick={markAllRead}
+                  >
+                    Mark all as read
+                  </button>
+                )}
+                <div className="btn-group btn-group-sm">
+                  <button
+                    type="button"
+                    className={`btn ${filter === 'all' ? 'btn-aqua' : 'btn-aqs-outline'}`}
+                    onClick={() => setFilter('all')}
+                  >
+                    All ({notifications.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${filter === 'unread' ? 'btn-aqua' : 'btn-aqs-outline'}`}
+                    onClick={() => setFilter('unread')}
+                  >
+                    Unread ({unreadCount})
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -80,26 +119,25 @@ function NotificationsPage() {
             )}
 
             {!loading && !error && visible.length > 0 && (
-              <div className="list-group list-group-flush">
+              <div className="d-flex flex-column gap-2">
                 {visible.map((n) => (
                   <div
                     key={n.id}
-                    className={`list-group-item px-0 d-flex justify-content-between align-items-start gap-3 ${
-                      n.read ? '' : 'bg-light rounded px-2'
-                    }`}
+                    className="p-3 rounded border d-flex justify-content-between align-items-center gap-3 flex-wrap"
+                    style={{ backgroundColor: n.read ? '#FFFFFF' : '#F8FAFC' }}
                   >
                     <div>
-                      <div className={n.read ? 'text-muted' : 'fw-semibold'}>
+                      <div className={n.read ? 'text-aqs-secondary' : 'fw-semibold'}>
                         {formatNotificationMessage(n.message)}
                       </div>
-                      <div className="small text-muted">
+                      <div className="small text-aqs-secondary mt-1">
                         {new Date(n.createdAt).toLocaleString()}
                       </div>
                     </div>
                     {!n.read && (
                       <button
                         type="button"
-                        className="btn btn-sm btn-outline-primary text-nowrap"
+                        className="btn btn-sm btn-aqs-outline text-nowrap"
                         onClick={() => markRead(n.id)}
                       >
                         Mark read

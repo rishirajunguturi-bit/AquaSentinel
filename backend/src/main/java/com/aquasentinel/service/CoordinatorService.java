@@ -5,6 +5,7 @@ import com.aquasentinel.entity.*;
 import com.aquasentinel.exception.UnprocessableEntityException;
 import com.aquasentinel.repository.*;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -34,9 +36,17 @@ public class CoordinatorService {
     private final WorkOrderRepository workOrderRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+    private LeakMlAnalyzer leakMlAnalyzer;
+    private UserWarningRepository userWarningRepository;
 
     @Value("${app.duplicate.radius-meters:30}")
     private double duplicateRadiusMeters = 30.0;
+
+    @Value("${app.ml.visual-duplicate-threshold:0.75}")
+    private double visualDuplicateThreshold = 0.75;
+
+    @Value("${app.ml.visual-duplicate-radius-meters:150}")
+    private double visualDuplicateRadiusMeters = 150.0;
 
     public CoordinatorService(
             WaterIssueRepository issueRepository,
@@ -51,6 +61,30 @@ public class CoordinatorService {
         this.notificationService = notificationService;
     }
 
+    public CoordinatorService(
+            WaterIssueRepository issueRepository,
+            IssueEventRepository eventRepository,
+            WorkOrderRepository workOrderRepository,
+            UserRepository userRepository,
+            NotificationService notificationService,
+            LeakMlAnalyzer leakMlAnalyzer) {
+        this(issueRepository, eventRepository, workOrderRepository, userRepository, notificationService);
+        this.leakMlAnalyzer = leakMlAnalyzer;
+    }
+
+    @Autowired
+    public CoordinatorService(
+            WaterIssueRepository issueRepository,
+            IssueEventRepository eventRepository,
+            WorkOrderRepository workOrderRepository,
+            UserRepository userRepository,
+            NotificationService notificationService,
+            @Autowired(required = false) LeakMlAnalyzer leakMlAnalyzer,
+            @Autowired(required = false) UserWarningRepository userWarningRepository) {
+        this(issueRepository, eventRepository, workOrderRepository, userRepository, notificationService, leakMlAnalyzer);
+        this.userWarningRepository = userWarningRepository;
+    }
+
     public Page<IssueResponse> listIssues(
             IssueStatus status,
             IssueCategory category,
@@ -58,6 +92,24 @@ public class CoordinatorService {
             String area,
             String q,
             Pageable pageable) {
+        return listIssues(status, category, priority, area, q, pageable, null);
+    }
+
+    public Page<IssueResponse> listIssues(
+            IssueStatus status,
+            IssueCategory category,
+            Priority priority,
+            String area,
+            String q,
+            Pageable pageable,
+            String coordinatorEmail) {
+
+        User caller = coordinatorEmail != null ? getCoordinatorByEmail(coordinatorEmail) : null;
+        boolean restrictRegion = caller != null && !RegionScopeHelper.isPrimaryCoordinator(caller);
+        List<String> regionTokens = restrictRegion ? RegionScopeHelper.regionTokens(caller) : List.of();
+        if (restrictRegion && regionTokens.isEmpty()) {
+            return Page.empty(pageable);
+        }
 
         Specification<WaterIssue> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -80,6 +132,15 @@ public class CoordinatorService {
                         cb.like(cb.lower(root.get("address")), pattern)
                 ));
             }
+            if (restrictRegion) {
+                List<Predicate> regionPredicates = new ArrayList<>();
+                for (String token : regionTokens) {
+                    String pattern = "%" + token + "%";
+                    regionPredicates.add(cb.like(cb.lower(root.get("address")), pattern));
+                    regionPredicates.add(cb.like(cb.lower(root.get("landmark")), pattern));
+                }
+                predicates.add(cb.or(regionPredicates.toArray(new Predicate[0])));
+            }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
@@ -87,20 +148,36 @@ public class CoordinatorService {
     }
 
     public List<TechnicianSummary> listTechnicians() {
+        return listTechnicians(null);
+    }
+
+    public List<TechnicianSummary> listTechnicians(String coordinatorEmail) {
+        User caller = coordinatorEmail != null ? getCoordinatorByEmail(coordinatorEmail) : null;
         return userRepository.findByRole(Role.TECHNICIAN).stream()
+                .filter(u -> caller == null || RegionScopeHelper.matchesAddressText(caller, u.getBaseAddress()))
                 .map(u -> new TechnicianSummary(
                         u.getId(), u.getName(), u.getBaseAddress(), u.getBaseLat(), u.getBaseLng(), u.isAssignmentBlocked()))
                 .toList();
     }
 
     public List<DuplicateCandidateResponse> getDuplicateCandidates(Long issueId) {
+        return getDuplicateCandidates(issueId, null);
+    }
+
+    public List<DuplicateCandidateResponse> getDuplicateCandidates(Long issueId, String coordinatorEmail) {
         WaterIssue issue = issueRepository.findById(issueId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+        User caller = coordinatorEmail != null ? getCoordinatorByEmail(coordinatorEmail) : null;
+        if (caller != null) {
+            RegionScopeHelper.assertCanManageIssue(caller, issue);
+        }
 
         double lat = issue.getLatitude().doubleValue();
         double lng = issue.getLongitude().doubleValue();
-        double latDelta = duplicateRadiusMeters / 111_320.0;
-        double lngDelta = duplicateRadiusMeters / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians(lat))));
+        boolean hasEmbedding = leakMlAnalyzer != null && issue.getMlEmbedding() != null && !issue.getMlEmbedding().isBlank();
+        double searchRadius = hasEmbedding ? Math.max(duplicateRadiusMeters, visualDuplicateRadiusMeters) : duplicateRadiusMeters;
+        double latDelta = searchRadius / 111_320.0;
+        double lngDelta = searchRadius / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians(lat))));
 
         List<WaterIssue> boxCandidates = issueRepository.findDuplicateBoundingBoxCandidates(
                 issue.getCategory(),
@@ -113,30 +190,62 @@ public class CoordinatorService {
         );
 
         return boxCandidates.stream()
+                .filter(c -> !"CONFIRMED_FAKE".equals(c.getMlModerationStatus()))
+                .filter(c -> caller == null || RegionScopeHelper.matchesIssueRegion(caller, c))
                 .map(c -> {
                     double dist = haversineMeters(
                             lat, lng,
                             c.getLatitude().doubleValue(), c.getLongitude().doubleValue());
+                    double roundedDist = Math.round(dist * 10.0) / 10.0;
+                    double visualSim = (leakMlAnalyzer != null && issue.getMlEmbedding() != null && c.getMlEmbedding() != null)
+                            ? leakMlAnalyzer.cosineSimilarity(issue.getMlEmbedding(), c.getMlEmbedding())
+                            : 0.0;
+                    double visualPct = Math.round(visualSim * 1000.0) / 10.0;
+                    boolean withinGps = dist <= duplicateRadiusMeters;
+                    boolean visualMatch = dist <= visualDuplicateRadiusMeters && visualSim >= visualDuplicateThreshold;
+                    if (!withinGps && !visualMatch) {
+                        return null;
+                    }
+                    double gpsScore = Math.max(0.0, 100.0 * (1.0 - (dist / Math.max(searchRadius, 1.0))));
+                    double combined = visualSim > 0.0
+                            ? Math.round((gpsScore * 0.55 + visualPct * 0.45) * 10.0) / 10.0
+                            : Math.round(gpsScore * 10.0) / 10.0;
+                    String reason = withinGps && visualMatch
+                            ? String.format("Within %.0fm & visual match (%.0f%%)", duplicateRadiusMeters, visualPct)
+                            : withinGps
+                                    ? String.format("Within %.0fm radius", duplicateRadiusMeters)
+                                    : String.format("Visual image match (%.0f%%) within %.0fm", visualPct, visualDuplicateRadiusMeters);
                     return new DuplicateCandidateResponse(
                             c.getId(),
                             c.getAddress(),
                             c.getStatus().name(),
                             c.getCreatedAt(),
-                            Math.round(dist * 10.0) / 10.0,
-                            !c.getReporterId().equals(issue.getReporterId())
+                            roundedDist,
+                            !c.getReporterId().equals(issue.getReporterId()),
+                            visualPct,
+                            combined,
+                            reason,
+                            c.getCategory().name()
                     );
                 })
-                .filter(c -> c.distanceMeters() <= duplicateRadiusMeters)
-                .sorted(Comparator.comparingDouble(DuplicateCandidateResponse::distanceMeters))
+                .filter(c -> c != null)
+                .sorted(Comparator.comparingDouble(DuplicateCandidateResponse::combinedScore).reversed()
+                        .thenComparingDouble(DuplicateCandidateResponse::distanceMeters))
                 .limit(10)
                 .toList();
     }
 
     @Transactional
     public IssueResponse triageIssue(Long issueId, TriageRequest req, String coordinatorEmail) {
-        Long coordinatorId = getUserIdByEmail(coordinatorEmail);
+        User coordinator = getCoordinatorByEmail(coordinatorEmail);
+        ProfileCompletionHelper.assertComplete(coordinator);
+        Long coordinatorId = coordinator.getId();
         WaterIssue issue = issueRepository.findById(issueId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+        RegionScopeHelper.assertCanManageIssue(coordinator, issue);
+        if ("CONFIRMED_FAKE".equals(issue.getMlModerationStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Issue was confirmed fake and cannot be triaged");
+        }
 
         boolean hasDuplicate = req.getDuplicateOf() != null;
         boolean hasPriority = req.getPriority() != null;
@@ -165,7 +274,11 @@ public class CoordinatorService {
             double dist = haversineMeters(
                     issue.getLatitude().doubleValue(), issue.getLongitude().doubleValue(),
                     canonical.getLatitude().doubleValue(), canonical.getLongitude().doubleValue());
-            if (dist > duplicateRadiusMeters) {
+            double visualSim = (leakMlAnalyzer != null && issue.getMlEmbedding() != null && canonical.getMlEmbedding() != null)
+                    ? leakMlAnalyzer.cosineSimilarity(issue.getMlEmbedding(), canonical.getMlEmbedding())
+                    : 0.0;
+            boolean allowedByVisual = dist <= visualDuplicateRadiusMeters && visualSim >= visualDuplicateThreshold;
+            if (dist > duplicateRadiusMeters && !allowedByVisual) {
                 throw new UnprocessableEntityException("Original issue is outside the " + (int) duplicateRadiusMeters + " m radius");
             }
 
@@ -199,9 +312,15 @@ public class CoordinatorService {
 
     @Transactional
     public WorkOrderResponse assignIssue(Long issueId, AssignRequest req, String coordinatorEmail) {
-        Long coordinatorId = getUserIdByEmail(coordinatorEmail);
+        User coordinator = getCoordinatorByEmail(coordinatorEmail);
+        ProfileCompletionHelper.assertComplete(coordinator);
+        Long coordinatorId = coordinator.getId();
         WaterIssue issue = issueRepository.findById(issueId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+        RegionScopeHelper.assertCanManageIssue(coordinator, issue);
+        if ("CONFIRMED_FAKE".equals(issue.getMlModerationStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Issue was confirmed fake and cannot be assigned");
+        }
 
         if (issue.getStatus() != IssueStatus.TRIAGED || issue.getPriority() == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Issue must be TRIAGED with priority set before assignment");
@@ -251,14 +370,126 @@ public class CoordinatorService {
 
     @Transactional
     public void sendReporterUpdate(Long issueId, String message, String coordinatorEmail) {
-        Long coordinatorId = getUserIdByEmail(coordinatorEmail);
+        User coordinator = getCoordinatorByEmail(coordinatorEmail);
+        ProfileCompletionHelper.assertComplete(coordinator);
+        Long coordinatorId = coordinator.getId();
         WaterIssue issue = issueRepository.findById(issueId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+        RegionScopeHelper.assertCanManageIssue(coordinator, issue);
 
         String trimmed = message.trim();
         saveEvent(issue, coordinatorId, issue.getStatus(), issue.getStatus(), "Coordinator update: " + trimmed);
         notificationService.notifyUser(issue.getReporterId(),
                 "Update on Issue #" + issue.getId() + ": " + trimmed);
+    }
+
+    /**
+     * Requires coordinator verification before counting a suspicious ML-flagged image as a violation.
+     * Strike 1 -> FIRST_WARNING, Strike 2 -> FINAL_WARNING, Strike 3 -> PERMANENT_BAN.
+     */
+    @Transactional
+    public IssueResponse moderateMlReport(Long issueId, MlModerationRequest req, String coordinatorEmail) {
+        User coordinator = getCoordinatorByEmail(coordinatorEmail);
+        ProfileCompletionHelper.assertComplete(coordinator);
+        WaterIssue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+        RegionScopeHelper.assertCanManageIssue(coordinator, issue);
+
+        String decision = req.decision().trim().toUpperCase();
+        String note = req.note() != null && !req.note().isBlank() ? req.note().trim() : null;
+
+        if ("APPROVE_GENUINE".equals(decision)) {
+            if ("CONFIRMED_FAKE".equals(issue.getMlModerationStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Violation strike has already been recorded for this issue");
+            }
+            issue.setMlModerationStatus("APPROVED_GENUINE");
+            issue.setMlManualReviewRequired(false);
+            issue.setMlModeratedById(coordinator.getId());
+            issue.setMlModeratedAt(Instant.now());
+            issue.setMlModerationNote(note);
+            WaterIssue saved = issueRepository.save(issue);
+            saveEvent(saved, coordinator.getId(), saved.getStatus(), saved.getStatus(),
+                    note != null ? "ML Review: Verified genuine (" + note + ")" : "ML Review: Verified genuine leak submission");
+            return toIssueResponse(saved);
+        }
+
+        if (!"CONFIRM_FAKE".equals(decision)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Decision must be APPROVE_GENUINE or CONFIRM_FAKE");
+        }
+
+        if ("CONFIRMED_FAKE".equals(issue.getMlModerationStatus())
+                || (userWarningRepository != null && userWarningRepository.existsByIssueId(issueId))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This report has already been confirmed fake and counted against the reporter");
+        }
+
+        User reporter = userRepository.findById(issue.getReporterId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reporter user not found"));
+
+        int nextStrike = reporter.getViolationCount() + 1;
+        String warningLevel = nextStrike == 1
+                ? "FIRST_WARNING"
+                : nextStrike == 2 ? "FINAL_WARNING" : "PERMANENT_BAN";
+        String reason = note != null ? note : "Coordinator verified suspicious photo as non-leak / fake submission";
+
+        issue.setMlModerationStatus("CONFIRMED_FAKE");
+        issue.setMlManualReviewRequired(false);
+        issue.setMlModeratedById(coordinator.getId());
+        issue.setMlModeratedAt(Instant.now());
+        issue.setMlModerationNote(reason);
+        WaterIssue savedIssue = issueRepository.save(issue);
+
+        reporter.setViolationCount(nextStrike);
+        if (nextStrike >= 3) {
+            reporter.setAccountStatus(AccountStatus.BANNED);
+            reporter.setBannedAt(Instant.now());
+            reporter.setStatusReason("Permanently banned after 3 verified fake image submissions (Issue #" + issueId + ").");
+        }
+        userRepository.save(reporter);
+
+        if (userWarningRepository != null) {
+            UserWarning warning = new UserWarning();
+            warning.setUserId(reporter.getId());
+            warning.setIssueId(issueId);
+            warning.setIssuedById(coordinator.getId());
+            warning.setStrikeNumber(nextStrike);
+            warning.setWarningLevel(warningLevel);
+            warning.setReason(reason);
+            warning.setMlVerificationStatus(issue.getMlVerificationStatus());
+            warning.setMlLeakProbability(issue.getMlLeakProbability());
+            userWarningRepository.save(warning);
+        }
+
+        if (nextStrike == 1) {
+            notificationService.notifyUser(reporter.getId(),
+                    "First Warning (Strike 1/3): Issue #" + issueId + " was verified as a fake leakage submission. "
+                            + "Reason: " + reason + ". Additional fake reports may lead to a permanent ban.",
+                    "FAKE_WARNING_1", NotificationPriority.HIGH);
+        } else if (nextStrike == 2) {
+            notificationService.notifyUser(reporter.getId(),
+                    "FINAL WARNING (Strike 2/3): Issue #" + issueId + " was verified as a fake leakage submission. "
+                            + "Reason: " + reason + ". One more verified violation will permanently ban your account.",
+                    "FAKE_WARNING_FINAL", NotificationPriority.URGENT);
+        } else {
+            notificationService.notifyUser(reporter.getId(),
+                    "ACCOUNT BANNED (Strike " + nextStrike + "/3): Your account has been permanently banned following verified fake submission on Issue #"
+                            + issueId + ".",
+                    "ACCOUNT_BANNED", NotificationPriority.URGENT);
+            userRepository.findByRole(Role.COORDINATOR).stream()
+                    .filter(RegionScopeHelper::isPrimaryCoordinator)
+                    .forEach(admin -> notificationService.notifyUser(
+                            admin.getId(),
+                            "Reporter " + reporter.getName() + " (" + reporter.getEmail()
+                                    + ") permanently banned on Strike " + nextStrike + " (Issue #" + issueId + ").",
+                            "USER_BANNED",
+                            NotificationPriority.URGENT));
+        }
+
+        saveEvent(savedIssue, coordinator.getId(), savedIssue.getStatus(), savedIssue.getStatus(),
+                "ML Review: Confirmed fake submission — Strike " + nextStrike + "/3 (" + warningLevel + ")");
+        return toIssueResponse(savedIssue);
     }
 
     private double haversineMeters(double lat1, double lon1, double lat2, double lon2) {
@@ -271,10 +502,9 @@ public class CoordinatorService {
         return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
-    private Long getUserIdByEmail(String email) {
+    private User getCoordinatorByEmail(String email) {
         return userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"))
-                .getId();
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
     }
 
     private void saveEvent(WaterIssue issue, Long actorId, IssueStatus oldStatus, IssueStatus newStatus, String note) {
@@ -288,9 +518,10 @@ public class CoordinatorService {
     }
 
     private IssueResponse toIssueResponse(WaterIssue issue) {
-        String reporterName = userRepository.findById(issue.getReporterId())
-                .map(User::getName)
-                .orElse("Unknown");
+        User reporter = userRepository.findById(issue.getReporterId()).orElse(null);
+        String reporterName = reporter != null ? reporter.getName() : "Unknown";
+        int reporterViolations = reporter != null ? reporter.getViolationCount() : 0;
+        String reporterStatus = reporter != null ? reporter.getAccountStatus().name() : AccountStatus.ACTIVE.name();
         return new IssueResponse(
                 issue.getId(),
                 issue.getReporterId(),
@@ -312,7 +543,18 @@ public class CoordinatorService {
                 List.of(),
                 null,
                 null,
-                null
+                null,
+                issue.getMlVerificationStatus(),
+                issue.getMlLeakProbability(),
+                issue.isMlManualReviewRequired(),
+                TriageSuggestionHelper.modelVersion(issue, leakMlAnalyzer),
+                TriageSuggestionHelper.supportsSeverity(leakMlAnalyzer),
+                TriageSuggestionHelper.severityNote(leakMlAnalyzer),
+                TriageSuggestionHelper.suggestPriority(issue, leakMlAnalyzer),
+                issue.getMlModerationStatus(),
+                issue.getMlModerationNote(),
+                reporterViolations,
+                reporterStatus
         );
     }
 }

@@ -19,7 +19,10 @@ public class FileStorageService {
     private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png");
     private final Path uploadRoot = Paths.get("uploads").toAbsolutePath().normalize();
 
-    public String storeImage(MultipartFile file) {
+    /**
+     * Validates image presence, size limit, and allowed MIME types before processing or storage.
+     */
+    public void validateImage(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Photo file is required");
         }
@@ -30,8 +33,12 @@ public class FileStorageService {
         if (contentType == null || !ALLOWED_TYPES.contains(contentType)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only JPG and PNG photos are allowed");
         }
+    }
 
-        String ext = contentType.equals("image/png") ? ".png" : ".jpg";
+    public String storeImage(MultipartFile file) {
+        validateImage(file);
+        String contentType = file.getContentType();
+        String ext = "image/png".equals(contentType) ? ".png" : ".jpg";
         String filename = UUID.randomUUID() + ext;
 
         try {

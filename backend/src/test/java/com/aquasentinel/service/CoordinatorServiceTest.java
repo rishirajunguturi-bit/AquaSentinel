@@ -60,6 +60,11 @@ class CoordinatorServiceTest {
         u.setEmail(email);
         u.setName(role.name());
         u.setRole(role);
+        u.setPhone("9876543210");
+        u.setBaseAddress("Vijayawada, Andhra Pradesh");
+        if (role == Role.COORDINATOR) {
+            u.setPrimaryCoordinator(true);
+        }
         return u;
     }
 

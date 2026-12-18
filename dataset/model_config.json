@@ -1,0 +1,32 @@
+{
+  "model_version": "aquasentinel-mobilenetv3-binary-v2",
+  "architecture": "MobileNetV3-Small",
+  "input_dimensions": [
+    1,
+    3,
+    224,
+    224
+  ],
+  "input_tensor_name": "input",
+  "output_tensor_name": "logits",
+  "color_channel_order": "RGB",
+  "normalization_mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "normalization_std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "resize_method": "bilinear_224x224",
+  "class_mapping": {
+    "0": "NEGATIVE",
+    "1": "POSITIVE"
+  },
+  "output_interpretation": "softmax(logits) -> index 1 is POSITIVE probability",
+  "recommended_threshold": 0.6,
+  "training_dataset_version": "AquaSentinel_Dataset_v2",
+  "onnx_max_diff": 9.5367431640625e-07
+}

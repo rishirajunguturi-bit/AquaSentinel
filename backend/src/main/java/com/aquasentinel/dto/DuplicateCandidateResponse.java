@@ -8,5 +8,9 @@ public record DuplicateCandidateResponse(
         String status,
         Instant createdAt,
         double distanceMeters,
-        boolean differentReporter
+        boolean differentReporter,
+        double visualSimilarityPercent,
+        double combinedScore,
+        String matchReason,
+        String category
 ) {}

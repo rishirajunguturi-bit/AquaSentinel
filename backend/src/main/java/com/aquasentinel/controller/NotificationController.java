@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/notifications")
@@ -43,5 +44,16 @@ public class NotificationController {
 
         notification.setRead(true);
         return ResponseEntity.ok(notificationRepository.save(notification));
+    }
+
+    @PatchMapping("/read-all")
+    public ResponseEntity<Map<String, Integer>> markAllAsRead(Authentication authentication) {
+        Long userId = issueService.getUserIdByEmail(authentication.getName());
+        List<Notification> unread = notificationRepository.findByUserIdAndIsReadFalse(userId);
+        for (Notification notification : unread) {
+            notification.setRead(true);
+        }
+        notificationRepository.saveAll(unread);
+        return ResponseEntity.ok(Map.of("updated", unread.size()));
     }
 }

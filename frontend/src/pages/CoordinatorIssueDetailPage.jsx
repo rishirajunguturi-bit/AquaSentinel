@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { APIProvider, Map, Marker } from '@vis.gl/react-google-maps'
 import axiosClient from '../api/axiosClient.js'
 import PageContainer from '../components/layout/PageContainer.jsx'
 import Card from '../components/ui/Card.jsx'
@@ -10,9 +9,123 @@ import Alert from '../components/ui/Alert.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import Button from '../components/ui/Button.jsx'
 import Input from '../components/ui/Input.jsx'
+import DateTimePickerField from '../components/ui/DateTimePickerField.jsx'
+import { IconCopy } from '../components/ui/Icons.jsx'
+import { GoogleReadOnlyIssueMap } from '../components/maps/GoogleMaps.jsx'
 import { formatEnum, formatIssueId, formatNotificationMessage } from '../utils/formatters.js'
 
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+const REGION_STOPWORDS = new Set([
+  'india',
+  'andhra pradesh',
+  'telangana',
+  'karnataka',
+  'tamil nadu',
+  'kerala',
+  'maharashtra',
+  'district',
+  'mandal',
+  'near',
+  'opposite',
+  'opp',
+  'beside',
+  'behind',
+  'road',
+  'street',
+  'main'
+])
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = (d) => (d * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+function extractLocalAreaTokens(issue) {
+  if (!issue) return []
+  const tokens = []
+  const addToken = (raw) => {
+    const cleaned = raw
+      .toLowerCase()
+      .replace(/\b(mandal|district|rural|urban|municipal|municipality)\b/g, '')
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (cleaned.length >= 3 && !/^\d+$/.test(cleaned) && !REGION_STOPWORDS.has(cleaned)) {
+      tokens.push(cleaned)
+    }
+  }
+
+  if (issue.landmark) {
+    addToken(issue.landmark)
+    for (const part of issue.landmark.split(/[,/]+|\s+/)) {
+      addToken(part)
+    }
+  }
+  if (issue.address) {
+    for (const seg of issue.address.split(',').slice(0, 3)) {
+      addToken(seg)
+    }
+  }
+  return Array.from(new Set(tokens))
+}
+
+function filterAndSortTechnicians(technicians, issue) {
+  if (!technicians?.length) {
+    return { matched: [], allSorted: [], hasLocalFilter: false }
+  }
+  const tokens = extractLocalAreaTokens(issue)
+  const issueLat = Number(issue?.latitude)
+  const issueLng = Number(issue?.longitude)
+  const hasIssueCoords = Number.isFinite(issueLat) && Number.isFinite(issueLng)
+
+  const scored = technicians.map((t) => {
+    const baseAddr = (t.baseAddress || '').toLowerCase()
+    const landmarkMatch =
+      issue?.landmark && baseAddr.includes(issue.landmark.trim().toLowerCase()) ? 1 : 0
+    const tokenHits = tokens.filter((tok) => baseAddr.includes(tok)).length
+
+    const tLat = Number(t.baseLat)
+    const tLng = Number(t.baseLng)
+    const hasTechCoords =
+      t.baseLat !== null &&
+      t.baseLat !== undefined &&
+      t.baseLng !== null &&
+      t.baseLng !== undefined &&
+      Number.isFinite(tLat) &&
+      Number.isFinite(tLng)
+    const distKm = hasIssueCoords && hasTechCoords ? haversineKm(issueLat, issueLng, tLat, tLng) : null
+    const nearbyMatch = distKm !== null && distKm <= 5
+
+    return {
+      tech: t,
+      isLocalMatch: Boolean(landmarkMatch || tokenHits > 0 || nearbyMatch),
+      landmarkMatch,
+      tokenHits,
+      distKm
+    }
+  })
+
+  const localOnly = scored.filter((item) => item.isLocalMatch)
+  const sortScored = (list) =>
+    list.slice().sort((a, b) => {
+      if (b.landmarkMatch !== a.landmarkMatch) return b.landmarkMatch - a.landmarkMatch
+      if (b.tokenHits !== a.tokenHits) return b.tokenHits - a.tokenHits
+      if (a.distKm !== null && b.distKm !== null) return a.distKm - b.distKm
+      if (a.distKm !== null) return -1
+      if (b.distKm !== null) return 1
+      return (a.tech.name || '').localeCompare(b.tech.name || '')
+    })
+
+  return {
+    matched: sortScored(localOnly).map((p) => p.tech),
+    allSorted: sortScored(scored).map((p) => p.tech),
+    hasLocalFilter: localOnly.length > 0
+  }
+}
 
 function ProtectedPhoto({ url }) {
   const [src, setSrc] = useState(null)
@@ -69,13 +182,14 @@ function CoordinatorIssueDetailPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [success, setSuccess] = useState(null)
-  const [mapFailed, setMapFailed] = useState(!GOOGLE_MAPS_API_KEY)
 
   const [priority, setPriority] = useState('MEDIUM')
   const [triageNote, setTriageNote] = useState('')
   const [technicianId, setTechnicianId] = useState('')
   const [dueAt, setDueAt] = useState('')
   const [updateMessage, setUpdateMessage] = useState('')
+  const [moderationNote, setModerationNote] = useState('')
+  const [moderating, setModerating] = useState(false)
 
   async function loadData() {
     try {
@@ -90,9 +204,6 @@ function CoordinatorIssueDetailPage() {
       if (issueRes.data.priority) setPriority(issueRes.data.priority)
       setTechnicians(techRes.data || [])
       setCandidates(candRes.data || [])
-      if (techRes.data?.length > 0 && !technicianId) {
-        setTechnicianId(String(techRes.data[0].id))
-      }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load issue details')
     } finally {
@@ -170,17 +281,75 @@ function CoordinatorIssueDetailPage() {
     }
   }
 
-  const canTriagePriority = issue && (issue.status === 'OPEN' || issue.status === 'REOPENED')
+  async function handleModerateMl(decision) {
+    if (
+      decision === 'CONFIRM_FAKE' &&
+      !window.confirm(
+        'Confirming fake submission will record a violation strike against this reporter (1st Warning -> Final Warning -> 3rd Strike Permanent Ban). Continue?'
+      )
+    ) {
+      return
+    }
+    setModerating(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      const res = await axiosClient.post(`/api/issues/${id}/ml-moderation`, {
+        decision,
+        note: moderationNote || null
+      })
+      setModerationNote('')
+      setIssue(res.data)
+      setSuccess(
+        decision === 'CONFIRM_FAKE'
+          ? `Confirmed fake submission recorded (Reporter strikes: ${res.data.reporterViolationCount}/3, Account: ${res.data.reporterAccountStatus}).`
+          : 'Photo verified as genuine leak submission (0 strikes added).'
+      )
+      loadData()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to submit verification decision')
+    } finally {
+      setModerating(false)
+    }
+  }
+
+  const isConfirmedFake = issue?.mlModerationStatus === 'CONFIRMED_FAKE'
+  const canTriagePriority =
+    issue && !isConfirmedFake && (issue.status === 'OPEN' || issue.status === 'REOPENED')
   const canMarkDuplicate =
-    issue && (issue.status === 'OPEN' || issue.status === 'TRIAGED' || issue.status === 'REOPENED')
-  const canAssign = issue && issue.status === 'TRIAGED' && issue.priority && !issue.activeAssignment
+    issue &&
+    !isConfirmedFake &&
+    (issue.status === 'OPEN' || issue.status === 'TRIAGED' || issue.status === 'REOPENED')
+  const canAssign =
+    issue && !isConfirmedFake && issue.status === 'TRIAGED' && issue.priority && !issue.activeAssignment
+
+  const { matched: localTechnicians, allSorted: allTechnicians, hasLocalFilter } = useMemo(
+    () => filterAndSortTechnicians(technicians, issue),
+    [technicians, issue]
+  )
+  const visibleTechnicians = hasLocalFilter ? localTechnicians : allTechnicians
+
+  useEffect(() => {
+    if (visibleTechnicians.length === 0) {
+      setTechnicianId('')
+      return
+    }
+    const stillValid = visibleTechnicians.some((t) => String(t.id) === String(technicianId))
+    if (!stillValid) {
+      setTechnicianId(String(visibleTechnicians[0].id))
+    }
+  }, [visibleTechnicians, technicianId])
 
   return (
-    <PageContainer>
-      <div className="mb-3">
-        <Link to="/coordinator" className="text-decoration-none">
-          &larr; Back to board
+    <PageContainer
+      title={issue ? `${formatEnum(issue.category)} — ${issue.address}` : 'Issue Triage Detail'}
+      subtitle={issue ? `${formatIssueId(issue.id)} · Reported ${new Date(issue.createdAt).toLocaleString()}` : ''}
+    >
+      <div className="d-flex align-items-center gap-2 mb-4">
+        <Link to="/coordinator" className="btn btn-aqs-outline btn-sm">
+          &larr; Back to Queue
         </Link>
+        {issue && <StatusBadge status={issue.status} />}
       </div>
 
       {loading && <Loader message="Loading issue..." />}
@@ -188,222 +357,376 @@ function CoordinatorIssueDetailPage() {
       {success && <Alert variant="success">{success}</Alert>}
 
       {!loading && issue && (
-        <>
-          <Card className="mb-4">
-            <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
-              <div>
-                <h1 className="h4 fw-bold mb-1">
-                  {formatIssueId(issue.id)} — {formatEnum(issue.category)}
-                </h1>
-                <div className="text-muted small">{issue.address}</div>
-                {issue.landmark && (
-                  <div className="text-muted small">Landmark: {issue.landmark}</div>
-                )}
-              </div>
-              <div className="d-flex gap-2 align-items-center flex-wrap">
-                {issue.severity && (
-                  <span className="badge bg-secondary">
-                    Reporter&apos;s severity: {formatEnum(issue.severity)}
-                  </span>
-                )}
-                {issue.priority && (
-                  <span className="badge bg-warning text-dark">{formatEnum(issue.priority)}</span>
-                )}
-                <StatusBadge status={issue.status} />
-              </div>
-            </div>
-            <div className="mb-2">
-              <div className="fw-semibold small text-muted">Description:</div>
-              <p className="mb-0">{issue.description}</p>
-            </div>
-            <div className="small text-secondary mb-3">
-              Reporter: <strong>{issue.reporterName || `#${issue.reporterId}`}</strong> | Coordinates:{' '}
-              {issue.latitude}, {issue.longitude} | Created:{' '}
-              {new Date(issue.createdAt).toLocaleString()}
-            </div>
-
-            {issue.activeAssignment && (
-              <div className="alert alert-info py-2 small mb-3">
-                <strong>Assigned to:</strong> {issue.activeAssignment.technicianName} |{' '}
-                <strong>Due:</strong> {new Date(issue.activeAssignment.dueAt).toLocaleString()} |{' '}
-                <strong>Work Order Status:</strong>{' '}
-                <StatusBadge status={issue.activeAssignment.status} />
-              </div>
-            )}
-
-            {issue.media?.length > 0 && (
-              <div className="mb-3 d-flex gap-2 flex-wrap">
-                {issue.media.map((m) => (
-                  <ProtectedPhoto key={m.id} url={m.fileUrl} />
-                ))}
-              </div>
-            )}
-
-            {issue.resolution && (
-              <div className="border rounded p-3 bg-light mb-3">
-                <h3 className="h6 fw-semibold mb-1">Repair Resolution</h3>
-                <p className="mb-1 small">
-                  <strong>Repair Notes:</strong> {issue.resolution.repairNotes}
-                </p>
-                <div className="small text-muted mb-2">
-                  Completed: {new Date(issue.resolution.resolvedAt).toLocaleString()}
-                </div>
-                <ProtectedPhoto url={issue.resolution.evidenceUrl} />
-              </div>
-            )}
-
-            {!mapFailed && GOOGLE_MAPS_API_KEY ? (
-              <div style={{ height: '240px', borderRadius: '0.5rem', overflow: 'hidden' }}>
-                <APIProvider apiKey={GOOGLE_MAPS_API_KEY} onError={() => setMapFailed(true)}>
-                  <Map
-                    defaultCenter={{ lat: Number(issue.latitude), lng: Number(issue.longitude) }}
-                    defaultZoom={15}
-                  >
-                    <Marker position={{ lat: Number(issue.latitude), lng: Number(issue.longitude) }} />
-                  </Map>
-                </APIProvider>
-              </div>
-            ) : (
-              <div className="small text-muted">
-                Map pin: {issue.latitude}, {issue.longitude}
-              </div>
-            )}
-          </Card>
-
-          <Card className="mb-4">
-            <h2 className="h5 fw-semibold mb-3">Status Timeline</h2>
-            {issue.timeline?.length === 0 ? (
-              <p className="text-muted mb-0">No events recorded.</p>
-            ) : (
-              <ul className="list-group list-group-flush">
-                {issue.timeline.map((ev) => (
-                  <li key={ev.id} className="list-group-item px-0 d-flex justify-content-between flex-wrap">
-                    <div>
-                      <StatusBadge status={ev.newStatus} className="me-2" />
-                      <span>{formatNotificationMessage(ev.note)}</span>
-                    </div>
-                    <span className="small text-muted">
-                      {new Date(ev.createdAt).toLocaleString()}
+        <div className="row g-4">
+          <div className="col-lg-7">
+            <Card className="mb-4">
+              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <h2 className="h6 fw-bold mb-0">Incident Report &amp; Citizen Evidence</h2>
+                <div className="d-flex gap-2 align-items-center flex-wrap">
+                  {issue.severity && (
+                    <span className="aqs-pill aqs-pill-neutral">
+                      Reporter Severity: {formatEnum(issue.severity)}
                     </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <div className="row g-4">
-            {canTriagePriority && (
-              <div className="col-md-6">
-                <Card>
-                  <h2 className="h5 fw-semibold mb-3">Set Priority (Triage)</h2>
-                  <form onSubmit={handleSetPriority}>
-                    <Input
-                      label="Priority"
-                      as="select"
-                      value={priority}
-                      onChange={(e) => setPriority(e.target.value)}
-                    >
-                      <option value="LOW">LOW</option>
-                      <option value="MEDIUM">MEDIUM</option>
-                      <option value="HIGH">HIGH</option>
-                    </Input>
-                    <Input
-                      label="Note (optional)"
-                      type="text"
-                      value={triageNote}
-                      onChange={(e) => setTriageNote(e.target.value)}
-                    />
-                    <Button type="submit">Set Priority</Button>
-                  </form>
-                </Card>
+                  )}
+                  {issue.priority && <StatusBadge status={issue.priority} />}
+                </div>
               </div>
+
+              {issue.media?.length > 0 && (
+                <div className="mb-3 d-flex gap-2 flex-wrap">
+                  {issue.media.map((m) => (
+                    <ProtectedPhoto key={m.id} url={m.fileUrl} />
+                  ))}
+                </div>
+              )}
+
+              {issue.mlVerificationStatus && (
+                <div
+                  className="p-3 rounded border mb-3"
+                  style={{
+                    backgroundColor:
+                      issue.mlVerificationStatus === 'POSITIVE'
+                        ? '#F0FDF4'
+                        : issue.mlVerificationStatus === 'UNCERTAIN'
+                          ? '#FFFBEB'
+                          : '#FEF2F2',
+                    borderColor:
+                      issue.mlVerificationStatus === 'POSITIVE'
+                        ? '#BBF7D0'
+                        : issue.mlVerificationStatus === 'UNCERTAIN'
+                          ? '#FDE68A'
+                          : '#FECACA'
+                  }}
+                >
+                  <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div className="d-flex align-items-center gap-2 flex-wrap">
+                      <span className="aqs-section-label mb-0">ML Leakage Verification</span>
+                      <span
+                        className={`aqs-pill ${
+                          issue.mlVerificationStatus === 'POSITIVE'
+                            ? 'aqs-pill-success'
+                            : issue.mlVerificationStatus === 'UNCERTAIN'
+                              ? 'aqs-pill-warning'
+                              : 'aqs-pill-critical'
+                        }`}
+                      >
+                        {issue.mlVerificationStatus === 'POSITIVE'
+                          ? 'Leakage Verified (Positive)'
+                          : issue.mlVerificationStatus === 'UNCERTAIN'
+                            ? 'Uncertain — Manual Review Required'
+                            : 'No Leakage Detected (Negative) — Manual Review'}
+                      </span>
+                    </div>
+                    {typeof issue.mlLeakProbability === 'number' && (
+                      <span className="small fw-semibold">
+                        Confidence: {Math.round(issue.mlLeakProbability * 100)}%
+                      </span>
+                    )}
+                  </div>
+                  {issue.mlModelVersion && (
+                    <div className="small text-aqs-secondary mt-1">
+                      Model: <code>{issue.mlModelVersion}</code>
+                      {issue.mlManualReviewRequired && ' · Flagged for manual coordinator verification'}
+                    </div>
+                  )}
+
+                  <div className="mt-2 pt-2 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div className="small">
+                      <strong>Reporter Strikes:</strong> {issue.reporterViolationCount ?? 0}/3{' '}
+                      <StatusBadge status={issue.reporterAccountStatus || 'ACTIVE'} className="ms-1" />
+                    </div>
+                    {issue.mlModerationStatus && issue.mlModerationStatus !== 'NONE' && (
+                      <StatusBadge status={issue.mlModerationStatus} />
+                    )}
+                  </div>
+
+                  {issue.mlModerationStatus === 'CONFIRMED_FAKE' && (
+                    <Alert variant="danger" className="mt-2 mb-0 py-2 small">
+                      Verified fake submission recorded against reporter
+                      {issue.mlModerationNote ? ` (${issue.mlModerationNote})` : ''}. Triage and dispatch are locked.
+                    </Alert>
+                  )}
+
+                  {issue.mlModerationStatus !== 'CONFIRMED_FAKE' &&
+                    issue.mlModerationStatus !== 'APPROVED_GENUINE' &&
+                    (issue.mlVerificationStatus === 'NEGATIVE' ||
+                      issue.mlVerificationStatus === 'UNCERTAIN' ||
+                      issue.mlManualReviewRequired) && (
+                      <div className="mt-3 pt-2 border-top">
+                        <div className="small fw-semibold mb-2">
+                          Coordinator Verification Required (prevents false bans)
+                        </div>
+                        <input
+                          type="text"
+                          className="form-control form-control-sm aqua-input mb-2"
+                          placeholder="Verification reason (optional, included in warning if fake)..."
+                          value={moderationNote}
+                          onChange={(e) => setModerationNote(e.target.value)}
+                        />
+                        <div className="d-flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="btn-sm"
+                            disabled={moderating}
+                            onClick={() => handleModerateMl('APPROVE_GENUINE')}
+                          >
+                            Verify Genuine Leak (0 Strikes)
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="danger"
+                            className="btn-sm"
+                            disabled={moderating}
+                            onClick={() => handleModerateMl('CONFIRM_FAKE')}
+                          >
+                            Confirm Fake Submission (Issue Strike)
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                </div>
+              )}
+
+              <div className="mb-3">
+                <div className="aqs-section-label mb-1">Citizen Description</div>
+                <p className="mb-0">{issue.description}</p>
+              </div>
+
+              <div className="row g-3 mb-3 pt-2 border-top">
+                <div className="col-sm-4">
+                  <div className="aqs-section-label mb-1">Reporter</div>
+                  <div className="fw-semibold small">{issue.reporterName || `#${issue.reporterId}`}</div>
+                </div>
+                <div className="col-sm-4">
+                  <div className="aqs-section-label mb-1">Coordinates</div>
+                  <div className="aqs-id">{issue.latitude}, {issue.longitude}</div>
+                </div>
+                <div className="col-sm-4">
+                  <div className="aqs-section-label mb-1">Submitted</div>
+                  <div className="fw-semibold small">{new Date(issue.createdAt).toLocaleString()}</div>
+                </div>
+              </div>
+
+              {issue.landmark && (
+                <div className="small text-aqs-secondary mb-3">
+                  <strong>Landmark:</strong> {issue.landmark}
+                </div>
+              )}
+
+              {issue.activeAssignment && (
+                <div
+                  className="p-3 rounded small mb-3"
+                  style={{ backgroundColor: 'var(--aqs-light-blue)' }}
+                >
+                  <strong>Assigned to:</strong> {issue.activeAssignment.technicianName} |{' '}
+                  <strong>Due:</strong> {new Date(issue.activeAssignment.dueAt).toLocaleString()} |{' '}
+                  <strong>Work Order Status:</strong>{' '}
+                  <StatusBadge status={issue.activeAssignment.status} />
+                </div>
+              )}
+
+              {issue.resolution && (
+                <div className="border rounded p-3 bg-light mb-3">
+                  <h3 className="h6 fw-semibold mb-1">Repair Resolution</h3>
+                  <p className="mb-1 small">
+                    <strong>Repair Notes:</strong> {issue.resolution.repairNotes}
+                  </p>
+                  <div className="small text-aqs-secondary mb-2">
+                    Completed: {new Date(issue.resolution.resolvedAt).toLocaleString()}
+                  </div>
+                  <ProtectedPhoto url={issue.resolution.evidenceUrl} />
+                </div>
+              )}
+
+              <GoogleReadOnlyIssueMap latitude={issue.latitude} longitude={issue.longitude} />
+            </Card>
+
+            <Card>
+              <h2 className="h6 fw-bold mb-3">Status Timeline</h2>
+              {issue.timeline?.length === 0 ? (
+                <p className="text-aqs-secondary mb-0">No events recorded.</p>
+              ) : (
+                <ul className="list-group list-group-flush">
+                  {issue.timeline.map((ev) => (
+                    <li key={ev.id} className="list-group-item px-0 d-flex justify-content-between flex-wrap">
+                      <div>
+                        <StatusBadge status={ev.newStatus} className="me-2" />
+                        <span>{formatNotificationMessage(ev.note)}</span>
+                      </div>
+                      <span className="small text-aqs-secondary">
+                        {new Date(ev.createdAt).toLocaleString()}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
+
+          <div className="col-lg-5 d-flex flex-column gap-4">
+            {canTriagePriority && (
+              <Card>
+                <div className="d-flex justify-content-between align-items-center mb-3">
+                  <h2 className="h6 fw-bold mb-0">Triage &amp; Priority</h2>
+                  <StatusBadge
+                    status={issue.priority || 'OPEN'}
+                    label={issue.priority ? formatEnum(issue.priority) : 'Untriaged'}
+                  />
+                </div>
+                {issue.suggestedPriority && (
+                  <div
+                    className="p-3 rounded mb-3 border"
+                    style={{ backgroundColor: 'var(--aqs-light-blue)' }}
+                  >
+                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+                      <span className="aqs-section-label mb-0">Auto-Suggested Priority</span>
+                      <div className="d-flex align-items-center gap-2">
+                        <StatusBadge status={issue.suggestedPriority.priority} />
+                        <span className="small text-aqs-secondary">
+                          Score {issue.suggestedPriority.score}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="small mb-2">{issue.suggestedPriority.summary}</div>
+                    {issue.suggestedPriority.factors?.length > 0 && (
+                      <div className="d-flex flex-wrap gap-1 mb-2">
+                        {issue.suggestedPriority.factors.map((f, idx) => (
+                          <span key={idx} className="aqs-pill aqs-pill-neutral">
+                            {f}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="btn-sm"
+                      onClick={() => setPriority(issue.suggestedPriority.priority)}
+                    >
+                      Apply Suggestion ({formatEnum(issue.suggestedPriority.priority)})
+                    </Button>
+                    {issue.severityModelNote && (
+                      <div className="small text-aqs-secondary mt-2">{issue.severityModelNote}</div>
+                    )}
+                  </div>
+                )}
+
+                <form onSubmit={handleSetPriority}>
+                  <Input
+                    label="Assign / Override Priority"
+                    as="select"
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value)}
+                  >
+                    <option value="LOW">Low</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="HIGH">High</option>
+                    <option value="CRITICAL">Critical</option>
+                  </Input>
+                  <Input
+                    label="Triage Note (optional)"
+                    type="text"
+                    placeholder="Reason for priority decision..."
+                    value={triageNote}
+                    onChange={(e) => setTriageNote(e.target.value)}
+                  />
+                  <Button type="submit" className="w-100">
+                    Set Priority
+                  </Button>
+                </form>
+              </Card>
             )}
 
             {canMarkDuplicate && (
-              <div className="col-md-6">
-                <Card>
-                  <h2 className="h5 fw-semibold mb-3">Possible duplicates nearby</h2>
-                  {candidates.length === 0 ? (
-                    <EmptyState
-                      title="No similar issues within 30 m"
-                      description="No open or triaged issues with the same category were found nearby."
-                    />
-                  ) : (
-                    <ul className="list-group list-group-flush">
-                      {candidates.map((c) => (
-                        <li
-                          key={c.id}
-                          className="list-group-item px-0 d-flex justify-content-between align-items-center gap-2 flex-wrap"
-                        >
-                          <div>
-                            <div className="fw-semibold small">
-                              #{c.id} — {c.distanceMeters} m away
-                            </div>
-                            <div className="small text-muted">{c.address}</div>
-                            <StatusBadge status={c.status} className="mt-1" />
+              <Card>
+                <div className="d-flex align-items-center gap-2 mb-3">
+                  <IconCopy size={16} />
+                  <h2 className="h6 fw-bold mb-0">Possible Duplicates Nearby</h2>
+                </div>
+                {candidates.length === 0 ? (
+                  <EmptyState
+                    title="No duplicate candidates detected"
+                    description="No open, triaged, or reopened issues matched within 30 m GPS or 150 m visual photo similarity."
+                  />
+                ) : (
+                  <ul className="list-group list-group-flush">
+                    {candidates.map((c) => (
+                      <li
+                        key={c.id}
+                        className="list-group-item px-0 d-flex justify-content-between align-items-center gap-2 flex-wrap"
+                      >
+                        <div>
+                          <div className="fw-semibold small d-flex align-items-center flex-wrap gap-1">
+                            <span>{formatIssueId(c.id)} — {c.distanceMeters} m away</span>
+                            {c.visualSimilarityPercent > 0 && (
+                              <span className="aqs-pill aqs-pill-primary">
+                                {Math.round(c.visualSimilarityPercent)}% visual match
+                              </span>
+                            )}
                           </div>
-                          <Button
-                            variant="outline"
-                            className="btn-sm"
-                            onClick={() => handleMarkDuplicate(c.id)}
-                          >
-                            Mark as duplicate of this
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </Card>
-              </div>
+                          <div className="small text-aqs-secondary">{c.address}</div>
+                          {c.matchReason && (
+                            <div className="small text-aqs-secondary">{c.matchReason}</div>
+                          )}
+                          <StatusBadge status={c.status} className="mt-1" />
+                        </div>
+                        <Button
+                          variant="outline"
+                          className="btn-sm"
+                          onClick={() => handleMarkDuplicate(c.id)}
+                        >
+                          Merge as duplicate
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
             )}
 
             {canAssign && (
-              <div className="col-md-6">
-                <Card>
-                  <h2 className="h5 fw-semibold mb-3">Assign Technician</h2>
-                  <form onSubmit={handleAssign}>
-                    <Input
-                      label="Technician"
-                      as="select"
-                      value={technicianId}
-                      onChange={(e) => setTechnicianId(e.target.value)}
-                      required
-                    >
-                      {technicians
-                        .slice()
-                        .sort((a, b) => {
-                          const addr = (issue?.address || '').toLowerCase()
-                          const aMatch = a.baseAddress && addr.includes(a.baseAddress.toLowerCase()) ? 1 : 0
-                          const bMatch = b.baseAddress && addr.includes(b.baseAddress.toLowerCase()) ? 1 : 0
-                          return bMatch - aMatch
-                        })
-                        .map((t) => {
-                          const addr = (issue?.address || '').toLowerCase()
-                          const isMatch = t.baseAddress && addr.includes(t.baseAddress.toLowerCase())
-                          return (
-                            <option key={t.id} value={t.id}>
-                              {t.name}
-                              {t.baseAddress ? ` — ${t.baseAddress}` : ''}
-                              {isMatch ? ' (Area match)' : ''}
-                              {t.blocked ? ' [Blocked]' : ''}
-                            </option>
-                          )
-                        })}
-                    </Input>
-                    <Input
-                      label="Due Date & Time"
-                      type="datetime-local"
-                      value={dueAt}
-                      onChange={(e) => setDueAt(e.target.value)}
-                      required
-                    />
-                    <Button type="submit">Assign Technician</Button>
-                  </form>
-                </Card>
-              </div>
+              <Card>
+                <h2 className="h6 fw-bold mb-3">Assign Technician</h2>
+                <form onSubmit={handleAssign}>
+                  <Input
+                    label="Technician"
+                    as="select"
+                    value={technicianId}
+                    onChange={(e) => setTechnicianId(e.target.value)}
+                    required
+                  >
+                    {visibleTechnicians.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                        {t.blocked ? ' [Blocked]' : ''}
+                      </option>
+                    ))}
+                  </Input>
+                  <div className="form-text mt-n2 mb-3">
+                    {hasLocalFilter
+                      ? 'Showing field technicians registered near this landmark/area.'
+                      : 'No technician registered near this landmark/area; showing all technicians.'}
+                  </div>
+                  <DateTimePickerField
+                    id="assign-due-at"
+                    label="Due Date & Time"
+                    value={dueAt}
+                    onChange={setDueAt}
+                    presets={[
+                      { label: '+4h', offsetMinutes: 240 },
+                      { label: '+24h', offsetMinutes: 1440 },
+                      { label: '+48h', offsetMinutes: 2880 }
+                    ]}
+                  />
+                  <Button type="submit" className="w-100">
+                    Assign Technician
+                  </Button>
+                </form>
+              </Card>
             )}
           </div>
-        </>
+        </div>
       )}
     </PageContainer>
   )

@@ -78,6 +78,7 @@ public class TechnicianService {
             UpdateWorkOrderStatusRequest req,
             String techEmail) {
         User tech = getUserByEmail(techEmail);
+        ProfileCompletionHelper.assertComplete(tech);
         WorkOrder wo = getAssignedWorkOrder(workOrderId, tech.getId());
 
         IssueStatus target = req.getStatus();

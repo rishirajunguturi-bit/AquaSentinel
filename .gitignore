@@ -2,7 +2,7 @@
 .env
 .env.*
 .env.local
-gmaps.json
+backend/src/main/resources/application.properties
 !.env.example
 
 # PDFs (per project rule)
@@ -10,6 +10,7 @@ gmaps.json
 
 # Backend / Maven / Java
 backend/target/
+backend/uploads/
 backend/.mvn/wrapper/maven-wrapper.jar
 *.class
 *.log

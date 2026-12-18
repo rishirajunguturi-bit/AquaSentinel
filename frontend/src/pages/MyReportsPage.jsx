@@ -8,7 +8,7 @@ import Loader from '../components/ui/Loader.jsx'
 import Alert from '../components/ui/Alert.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import Button from '../components/ui/Button.jsx'
-import { formatEnum, formatIssueId } from '../utils/formatters.js'
+import { formatEnum, formatIssueAge, formatIssueId } from '../utils/formatters.js'
 
 function MyReportsPage() {
   const [issues, setIssues] = useState([])
@@ -39,10 +39,10 @@ function MyReportsPage() {
   }, [page, statusFilter])
 
   return (
-    <PageContainer>
+    <PageContainer title="My Reports" subtitle="Browse all submitted water-loss reports and open live timelines">
       <Card>
         <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-          <h1 className="h4 fw-bold mb-0">My Reports</h1>
+          <h2 className="h6 fw-bold mb-0">Submitted History</h2>
           <div className="d-flex gap-2 align-items-center">
             <select
               className="form-select form-select-sm w-auto aqua-input"
@@ -90,6 +90,7 @@ function MyReportsPage() {
                     <th>Address</th>
                     <th>Severity</th>
                     <th>Status</th>
+                    <th>Age</th>
                     <th>Reported</th>
                     <th></th>
                   </tr>
@@ -114,6 +115,9 @@ function MyReportsPage() {
                       </td>
                       <td>
                         <StatusBadge status={issue.status} />
+                      </td>
+                      <td className="small text-muted text-nowrap">
+                        {formatIssueAge(issue.createdAt)}
                       </td>
                       <td className="small text-muted">
                         {new Date(issue.createdAt).toLocaleString()}

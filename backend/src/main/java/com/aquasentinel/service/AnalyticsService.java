@@ -2,10 +2,15 @@ package com.aquasentinel.service;
 
 import com.aquasentinel.entity.IssueEvent;
 import com.aquasentinel.entity.IssueStatus;
+import com.aquasentinel.entity.User;
 import com.aquasentinel.entity.WaterIssue;
 import com.aquasentinel.repository.IssueEventRepository;
+import com.aquasentinel.repository.UserRepository;
 import com.aquasentinel.repository.WaterIssueRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -19,14 +24,30 @@ public class AnalyticsService {
 
     private final WaterIssueRepository issueRepository;
     private final IssueEventRepository eventRepository;
+    private UserRepository userRepository;
 
     public AnalyticsService(WaterIssueRepository issueRepository, IssueEventRepository eventRepository) {
         this.issueRepository = issueRepository;
         this.eventRepository = eventRepository;
     }
 
+    @Autowired
+    public AnalyticsService(
+            WaterIssueRepository issueRepository,
+            IssueEventRepository eventRepository,
+            @Autowired(required = false) UserRepository userRepository) {
+        this(issueRepository, eventRepository);
+        this.userRepository = userRepository;
+    }
+
     public Map<String, Object> getServicePerformance(Instant from, Instant to) {
+        return getServicePerformance(from, to, null);
+    }
+
+    public Map<String, Object> getServicePerformance(Instant from, Instant to, String coordinatorEmail) {
+        User caller = resolveCoordinator(coordinatorEmail);
         List<WaterIssue> issues = issueRepository.findAll().stream()
+                .filter(i -> caller == null || RegionScopeHelper.matchesIssueRegion(caller, i))
                 .filter(i -> from == null || !i.getCreatedAt().isBefore(from))
                 .filter(i -> to == null || !i.getCreatedAt().isAfter(to))
                 .toList();
@@ -37,6 +58,12 @@ public class AnalyticsService {
 
         long resolvedCount = nonDuplicate.stream()
                 .filter(i -> i.getStatus() == IssueStatus.RESOLVED)
+                .count();
+
+        long highPriorityActive = nonDuplicate.stream()
+                .filter(i -> i.getStatus() != IssueStatus.RESOLVED)
+                .filter(i -> i.getPriority() != null
+                        && (i.getPriority().name().equals("HIGH") || i.getPriority().name().equals("CRITICAL")))
                 .count();
 
         double closureRate = nonDuplicate.isEmpty()
@@ -84,6 +111,7 @@ public class AnalyticsService {
         result.put("totalIssues", issues.size());
         result.put("nonDuplicateIssues", nonDuplicate.size());
         result.put("resolvedIssues", resolvedCount);
+        result.put("highPriorityIssues", highPriorityActive);
         result.put("closureRatePercent", closureRate);
         result.put("medianResponseHours", medianResponseHours);
         result.put("repeatLocations", repeatLocations);
@@ -93,7 +121,14 @@ public class AnalyticsService {
     }
 
     public String exportIssuesCsv() {
-        List<WaterIssue> issues = issueRepository.findAll();
+        return exportIssuesCsv(null);
+    }
+
+    public String exportIssuesCsv(String coordinatorEmail) {
+        User caller = resolveCoordinator(coordinatorEmail);
+        List<WaterIssue> issues = issueRepository.findAll().stream()
+                .filter(i -> caller == null || RegionScopeHelper.matchesIssueRegion(caller, i))
+                .toList();
         StringBuilder sb = new StringBuilder("id,category,status,priority,severity,address,latitude,longitude,createdAt\n");
         for (WaterIssue i : issues) {
             sb.append(i.getId()).append(',')
@@ -107,6 +142,14 @@ public class AnalyticsService {
               .append(i.getCreatedAt()).append('\n');
         }
         return sb.toString();
+    }
+
+    private User resolveCoordinator(String coordinatorEmail) {
+        if (coordinatorEmail == null || userRepository == null) {
+            return null;
+        }
+        return userRepository.findByEmail(coordinatorEmail)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
     }
 
     private String round3(BigDecimal val) {

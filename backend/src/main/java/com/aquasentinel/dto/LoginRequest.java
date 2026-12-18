@@ -3,7 +3,6 @@ package com.aquasentinel.dto;
 import com.aquasentinel.entity.Role;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 
 public class LoginRequest {
 
@@ -14,7 +13,6 @@ public class LoginRequest {
     @NotBlank(message = "Password is required")
     private String password;
 
-    @NotNull(message = "Role is required")
     private Role role;
 
     public String getEmail() {

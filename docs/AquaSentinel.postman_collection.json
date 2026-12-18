@@ -169,6 +169,22 @@
         },
         "url": "{{baseUrl}}/api/work-orders/1/resolution"
       }
+    },
+    {
+      "name": "Geo - Search Address (Photon India)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{reporterToken}}" }],
+        "url": "{{baseUrl}}/api/geo/search?q=Kanuru"
+      }
+    },
+    {
+      "name": "Geo - Reverse Geocode (Nominatim)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{reporterToken}}" }],
+        "url": "{{baseUrl}}/api/geo/reverse?lat=16.4896&lng=80.6932"
+      }
     }
   ]
 }

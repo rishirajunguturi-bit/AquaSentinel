@@ -52,7 +52,8 @@ public class SecurityConfig {
                 })
             )
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/health", "/api/auth/**", "/error",
+                .requestMatchers("/", "/login", "/register", "/coordinator/login", "/coordinator/invite",
+                        "/api/health", "/api/health/**", "/api/auth/**", "/error",
                         "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                 .anyRequest().authenticated()
             )

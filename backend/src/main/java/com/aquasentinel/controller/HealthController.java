@@ -1,5 +1,6 @@
 package com.aquasentinel.controller;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,8 +16,16 @@ public class HealthController {
 
     private final JdbcTemplate jdbcTemplate;
 
+    @Value("${app.google-maps.api-key:${app.google-maps-key:${GOOGLE_MAPS_API_KEY:}}}")
+    private String mapsApiKey;
+
     public HealthController(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @GetMapping("/maps-key")
+    public Map<String, String> mapsKey() {
+        return Map.of("apiKey", mapsApiKey != null ? mapsApiKey.trim() : "");
     }
 
     @GetMapping

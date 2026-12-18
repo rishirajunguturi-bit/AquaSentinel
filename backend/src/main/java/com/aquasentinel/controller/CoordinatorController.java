@@ -35,15 +35,29 @@ public class CoordinatorController {
             @RequestParam(required = false) String area,
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
+            @RequestParam(defaultValue = "10") int size,
+            Authentication authentication) {
         PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
-        return ResponseEntity.ok(coordinatorService.listIssues(status, category, priority, area, q, pageable));
+        String email = authentication != null ? authentication.getName() : null;
+        return ResponseEntity.ok(coordinatorService.listIssues(status, category, priority, area, q, pageable, email));
     }
 
     @GetMapping("/api/issues/{id}/duplicate-candidates")
     @PreAuthorize("hasRole('COORDINATOR')")
-    public ResponseEntity<List<DuplicateCandidateResponse>> getDuplicateCandidates(@PathVariable Long id) {
-        return ResponseEntity.ok(coordinatorService.getDuplicateCandidates(id));
+    public ResponseEntity<List<DuplicateCandidateResponse>> getDuplicateCandidates(
+            @PathVariable Long id,
+            Authentication authentication) {
+        String email = authentication != null ? authentication.getName() : null;
+        return ResponseEntity.ok(coordinatorService.getDuplicateCandidates(id, email));
+    }
+
+    @PostMapping("/api/issues/{id}/ml-moderation")
+    @PreAuthorize("hasRole('COORDINATOR')")
+    public ResponseEntity<IssueResponse> moderateMlReport(
+            @PathVariable Long id,
+            @Valid @RequestBody MlModerationRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(coordinatorService.moderateMlReport(id, request, authentication.getName()));
     }
 
     @PatchMapping("/api/issues/{id}/triage")
@@ -67,8 +81,9 @@ public class CoordinatorController {
 
     @GetMapping("/api/users/technicians")
     @PreAuthorize("hasRole('COORDINATOR')")
-    public ResponseEntity<List<TechnicianSummary>> listTechnicians() {
-        return ResponseEntity.ok(coordinatorService.listTechnicians());
+    public ResponseEntity<List<TechnicianSummary>> listTechnicians(Authentication authentication) {
+        String email = authentication != null ? authentication.getName() : null;
+        return ResponseEntity.ok(coordinatorService.listTechnicians(email));
     }
 
     @PostMapping("/api/issues/{id}/updates")

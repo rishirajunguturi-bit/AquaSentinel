@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom'
+import SmoothLink from '../ui/SmoothLink.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
-import StatusBadge from '../ui/StatusBadge.jsx'
+import { IconDrop } from '../ui/Icons.jsx'
 
 function roleHomePath(role) {
   if (role === 'COORDINATOR') return '/coordinator'
@@ -18,50 +19,49 @@ function Navbar() {
   }
 
   return (
-    <nav className="navbar navbar-expand-md navbar-dark aqua-navbar shadow-sm">
-      <div className="container">
-        <Link className="navbar-brand fw-semibold" to="/">
-          AquaSentinel
+    <header className="aqs-citizen-navbar">
+      <div className="container d-flex align-items-center justify-content-between py-2">
+        <Link className="d-flex align-items-center gap-2 text-decoration-none" to="/">
+          <span className="aqs-brand-icon">
+            <IconDrop size={18} />
+          </span>
+          <div>
+            <div className="fw-bold lh-sm" style={{ color: 'var(--aqs-text)', fontSize: '0.96rem' }}>
+              AquaSentinel
+            </div>
+            <div className="text-aqs-secondary lh-sm" style={{ fontSize: '0.72rem' }}>
+              Water Loss Reporting &amp; Response
+            </div>
+          </div>
         </Link>
-        <div className="d-flex align-items-center gap-3 ms-auto">
+
+        <nav className="d-flex align-items-center gap-3">
           {!user ? (
             <>
-              <Link className="nav-link text-white-50" to="/login">
-                Login
-              </Link>
-              <Link className="nav-link text-white-50" to="/register">
-                Register
-              </Link>
-              <Link className="btn btn-sm btn-outline-light" to="/coordinator/login">
-                Coordinator
-              </Link>
+              <SmoothLink className="nav-link fw-medium text-aqs-secondary px-1" to="/login">
+                Sign In
+              </SmoothLink>
+              <SmoothLink className="btn btn-aqs-primary btn-sm" to="/register">
+                Create Account
+              </SmoothLink>
             </>
           ) : (
             <>
-              <Link className="nav-link text-white" to={roleHomePath(user.role)}>
+              <Link className="nav-link fw-medium px-1" style={{ color: 'var(--aqs-text)' }} to={roleHomePath(user.role)}>
                 Dashboard
               </Link>
-              {user.role === 'REPORTER' && (
-                <Link className="nav-link text-white-50" to="/reporter/reports">
-                  My Reports
-                </Link>
-              )}
-              <Link className="nav-link text-white-50" to="/notifications">
-                Inbox
-              </Link>
-              <StatusBadge status={user.role} />
               <button
                 type="button"
-                className="btn btn-sm btn-outline-light"
+                className="btn btn-aqs-outline btn-sm"
                 onClick={handleLogout}
               >
                 Logout
               </button>
             </>
           )}
-        </div>
+        </nav>
       </div>
-    </nav>
+    </header>
   )
 }
 

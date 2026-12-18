@@ -19,7 +19,10 @@ axiosClient.interceptors.response.use(
   (error) => {
     const status = error.response?.status
     const url = error.config?.url || ''
-    if (status === 401 && !url.includes('/api/auth/')) {
+    const message = error.response?.data?.message || ''
+    const isBannedOrSuspended =
+      status === 403 && !url.includes('/api/auth/') && /suspended or banned/i.test(message)
+    if ((status === 401 && !url.includes('/api/auth/')) || isBannedOrSuspended) {
       let savedRole = null
       try {
         const rawUser = localStorage.getItem('user')
@@ -29,7 +32,10 @@ axiosClient.interceptors.response.use(
       }
       localStorage.removeItem('token')
       localStorage.removeItem('user')
-      sessionStorage.setItem('authMessage', 'Session expired, please log in again')
+      sessionStorage.setItem(
+        'authMessage',
+        isBannedOrSuspended ? message : 'Session expired, please log in again'
+      )
       const target = savedRole === 'COORDINATOR' ? '/coordinator/login' : '/login'
       if (window.location.pathname !== target) {
         window.location.href = target

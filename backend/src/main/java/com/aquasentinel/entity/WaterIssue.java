@@ -64,6 +64,33 @@ public class WaterIssue {
     @Column(name = "reopen_count", nullable = false)
     private int reopenCount = 0;
 
+    @Column(name = "ml_verification_status", length = 20)
+    private String mlVerificationStatus;
+
+    @Column(name = "ml_leak_probability")
+    private Double mlLeakProbability;
+
+    @Column(name = "ml_manual_review_required")
+    private Boolean mlManualReviewRequired;
+
+    @Column(name = "ml_model_version", length = 80)
+    private String mlModelVersion;
+
+    @Column(name = "ml_embedding", columnDefinition = "TEXT")
+    private String mlEmbedding;
+
+    @Column(name = "ml_moderation_status", length = 30)
+    private String mlModerationStatus;
+
+    @Column(name = "ml_moderated_by_id")
+    private Long mlModeratedById;
+
+    @Column(name = "ml_moderated_at")
+    private Instant mlModeratedAt;
+
+    @Column(name = "ml_moderation_note", length = 500)
+    private String mlModerationNote;
+
     @Version
     private Long version;
 
@@ -115,4 +142,22 @@ public class WaterIssue {
     public Long getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public String getMlVerificationStatus() { return mlVerificationStatus; }
+    public void setMlVerificationStatus(String mlVerificationStatus) { this.mlVerificationStatus = mlVerificationStatus; }
+    public Double getMlLeakProbability() { return mlLeakProbability; }
+    public void setMlLeakProbability(Double mlLeakProbability) { this.mlLeakProbability = mlLeakProbability; }
+    public boolean isMlManualReviewRequired() { return Boolean.TRUE.equals(mlManualReviewRequired); }
+    public void setMlManualReviewRequired(Boolean mlManualReviewRequired) { this.mlManualReviewRequired = mlManualReviewRequired; }
+    public String getMlModelVersion() { return mlModelVersion; }
+    public void setMlModelVersion(String mlModelVersion) { this.mlModelVersion = mlModelVersion; }
+    public String getMlEmbedding() { return mlEmbedding; }
+    public void setMlEmbedding(String mlEmbedding) { this.mlEmbedding = mlEmbedding; }
+    public String getMlModerationStatus() { return mlModerationStatus; }
+    public void setMlModerationStatus(String mlModerationStatus) { this.mlModerationStatus = mlModerationStatus; }
+    public Long getMlModeratedById() { return mlModeratedById; }
+    public void setMlModeratedById(Long mlModeratedById) { this.mlModeratedById = mlModeratedById; }
+    public Instant getMlModeratedAt() { return mlModeratedAt; }
+    public void setMlModeratedAt(Instant mlModeratedAt) { this.mlModeratedAt = mlModeratedAt; }
+    public String getMlModerationNote() { return mlModerationNote; }
+    public void setMlModerationNote(String mlModerationNote) { this.mlModerationNote = mlModerationNote; }
 }

@@ -75,6 +75,8 @@ class IssueServiceTest {
         u.setEmail(email);
         u.setName("Reporter");
         u.setRole(Role.REPORTER);
+        u.setPhone("9876543210");
+        u.setBaseAddress("Poranki, Vijayawada");
         return u;
     }
 
@@ -164,6 +166,7 @@ class IssueServiceTest {
     void getIssueDetail_coordinator_succeeds() {
         User coord = userWithId(5L, "coord@test.com");
         coord.setRole(Role.COORDINATOR);
+        coord.setPrimaryCoordinator(true);
         when(userRepository.findByEmail("coord@test.com")).thenReturn(Optional.of(coord));
         when(issueRepository.findById(10L)).thenReturn(Optional.of(resolvedIssue));
         when(mediaRepository.findByIssueIdOrderByUploadedAtAsc(10L)).thenReturn(List.of());
@@ -220,6 +223,27 @@ class IssueServiceTest {
 
         IssueResponse res = issueService.createIssue(req, "rep@test.com");
         assertEquals("HIGH", res.severity());
+    }
+
+    @Test
+    void createIssue_incompleteProfile_throws403() {
+        User incomplete = userWithId(2L, "incomplete@test.com");
+        incomplete.setPhone(null);
+        incomplete.setBaseAddress(null);
+        when(userRepository.findByEmail("incomplete@test.com")).thenReturn(Optional.of(incomplete));
+
+        CreateIssueRequest req = new CreateIssueRequest();
+        req.setCategory(IssueCategory.PIPE_BURST);
+        req.setDescription("Leak");
+        req.setLatitude(new BigDecimal("12.97"));
+        req.setLongitude(new BigDecimal("77.59"));
+        req.setAddress("Main St");
+        req.setObservedAt(Instant.now().minusSeconds(60));
+        req.setSeverity(Priority.HIGH);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> issueService.createIssue(req, "incomplete@test.com"));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
     }
 
     @Test

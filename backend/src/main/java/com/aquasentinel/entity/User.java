@@ -43,6 +43,28 @@ public class User {
     @Column(name = "avatar_url", length = 500)
     private String avatarUrl;
 
+    @Column(name = "primary_coordinator")
+    private Boolean primaryCoordinator = false;
+
+    @Column(name = "assigned_state", length = 120)
+    private String assignedState;
+
+    @Column(name = "assigned_district", length = 120)
+    private String assignedDistrict;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_status", length = 20)
+    private AccountStatus accountStatus = AccountStatus.ACTIVE;
+
+    @Column(name = "status_reason", length = 500)
+    private String statusReason;
+
+    @Column(name = "violation_count")
+    private Integer violationCount = 0;
+
+    @Column(name = "banned_at")
+    private Instant bannedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -54,6 +76,9 @@ public class User {
         Instant now = Instant.now();
         this.createdAt = now;
         this.updatedAt = now;
+        if (this.primaryCoordinator == null) this.primaryCoordinator = false;
+        if (this.accountStatus == null) this.accountStatus = AccountStatus.ACTIVE;
+        if (this.violationCount == null) this.violationCount = 0;
     }
 
     @PreUpdate
@@ -109,6 +134,20 @@ public class User {
     public void setAssignmentBlocked(boolean assignmentBlocked) { this.assignmentBlocked = assignmentBlocked; }
     public String getAvatarUrl() { return avatarUrl; }
     public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
+    public boolean isPrimaryCoordinator() { return Boolean.TRUE.equals(primaryCoordinator); }
+    public void setPrimaryCoordinator(Boolean primaryCoordinator) { this.primaryCoordinator = Boolean.TRUE.equals(primaryCoordinator); }
+    public String getAssignedState() { return assignedState; }
+    public void setAssignedState(String assignedState) { this.assignedState = assignedState; }
+    public String getAssignedDistrict() { return assignedDistrict; }
+    public void setAssignedDistrict(String assignedDistrict) { this.assignedDistrict = assignedDistrict; }
+    public AccountStatus getAccountStatus() { return accountStatus != null ? accountStatus : AccountStatus.ACTIVE; }
+    public void setAccountStatus(AccountStatus accountStatus) { this.accountStatus = accountStatus != null ? accountStatus : AccountStatus.ACTIVE; }
+    public String getStatusReason() { return statusReason; }
+    public void setStatusReason(String statusReason) { this.statusReason = statusReason; }
+    public int getViolationCount() { return violationCount != null ? violationCount : 0; }
+    public void setViolationCount(Integer violationCount) { this.violationCount = violationCount != null ? violationCount : 0; }
+    public Instant getBannedAt() { return bannedAt; }
+    public void setBannedAt(Instant bannedAt) { this.bannedAt = bannedAt; }
 
     public Instant getCreatedAt() {
         return createdAt;

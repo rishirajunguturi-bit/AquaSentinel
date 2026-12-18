@@ -25,11 +25,23 @@ public record IssueResponse(
         List<EventItem> timeline,
         FeedbackItem feedback,
         AssignmentItem activeAssignment,
-        ResolutionItem resolution
+        ResolutionItem resolution,
+        String mlVerificationStatus,
+        Double mlLeakProbability,
+        boolean mlManualReviewRequired,
+        String mlModelVersion,
+        boolean supportsSeverityClassification,
+        String severityModelNote,
+        SuggestedPriorityItem suggestedPriority,
+        String mlModerationStatus,
+        String mlModerationNote,
+        int reporterViolationCount,
+        String reporterAccountStatus
 ) {
     public record MediaItem(Long id, String fileUrl, String mediaType, Instant uploadedAt) {}
     public record EventItem(Long id, String oldStatus, String newStatus, String note, Instant createdAt) {}
     public record FeedbackItem(Long id, int cycle, int rating, String comment, Instant createdAt) {}
     public record AssignmentItem(Long workOrderId, Long technicianId, String technicianName, Instant dueAt, String status) {}
     public record ResolutionItem(Long id, String repairNotes, Instant resolvedAt, String evidenceUrl) {}
+    public record SuggestedPriorityItem(String priority, int score, String summary, List<String> factors) {}
 }

@@ -2,10 +2,15 @@ package com.aquasentinel.controller;
 
 import com.aquasentinel.dto.UserProfileRequest;
 import com.aquasentinel.dto.UserProfileResponse;
+import com.aquasentinel.dto.UserWarningResponse;
 import com.aquasentinel.entity.User;
 import com.aquasentinel.repository.UserRepository;
+import com.aquasentinel.repository.UserWarningRepository;
+import com.aquasentinel.service.AdminService;
 import com.aquasentinel.service.FileStorageService;
+import com.aquasentinel.service.ProfileCompletionHelper;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -14,16 +19,28 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/users/me/profile")
 public class ProfileController {
 
     private final UserRepository userRepository;
     private final FileStorageService fileStorageService;
+    private UserWarningRepository warningRepository;
 
     public ProfileController(UserRepository userRepository, FileStorageService fileStorageService) {
         this.userRepository = userRepository;
         this.fileStorageService = fileStorageService;
+    }
+
+    @Autowired
+    public ProfileController(
+            UserRepository userRepository,
+            FileStorageService fileStorageService,
+            @Autowired(required = false) UserWarningRepository warningRepository) {
+        this(userRepository, fileStorageService);
+        this.warningRepository = warningRepository;
     }
 
     @GetMapping
@@ -71,6 +88,11 @@ public class ProfileController {
     }
 
     private UserProfileResponse toResponse(User user) {
+        List<UserWarningResponse> warnings = warningRepository != null
+                ? warningRepository.findByUserIdOrderByCreatedAtDesc(user.getId()).stream()
+                        .map(AdminService::toWarningResponse)
+                        .toList()
+                : List.of();
         return new UserProfileResponse(
                 user.getId(),
                 user.getName(),
@@ -81,7 +103,15 @@ public class ProfileController {
                 user.getBaseLat(),
                 user.getBaseLng(),
                 user.isAssignmentBlocked(),
-                user.getAvatarUrl()
+                user.getAvatarUrl(),
+                user.isPrimaryCoordinator(),
+                user.getAssignedState(),
+                user.getAssignedDistrict(),
+                user.getAccountStatus().name(),
+                user.getStatusReason(),
+                user.getViolationCount(),
+                ProfileCompletionHelper.isComplete(user),
+                warnings
         );
     }
 }

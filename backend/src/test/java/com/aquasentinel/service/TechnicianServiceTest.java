@@ -88,6 +88,8 @@ class TechnicianServiceTest {
         u.setEmail(email);
         u.setName(role.name());
         u.setRole(role);
+        u.setPhone("9876543210");
+        u.setBaseAddress("Poranki, Vijayawada");
         return u;
     }
 
@@ -105,12 +107,44 @@ class TechnicianServiceTest {
     }
 
     @Test
+    void updateStatus_acceptWithIncompleteProfile_throws403() {
+        User incompleteTech = userWith(2L, "tech-incomplete@test.com", Role.TECHNICIAN);
+        incompleteTech.setPhone("");
+        incompleteTech.setBaseAddress(null);
+        when(userRepository.findByEmail("tech-incomplete@test.com")).thenReturn(Optional.of(incompleteTech));
+
+        UpdateWorkOrderStatusRequest req = new UpdateWorkOrderStatusRequest();
+        req.setStatus(IssueStatus.ACCEPTED);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> technicianService.updateStatus(20L, req, "tech-incomplete@test.com"));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+    }
+
+    @Test
     void updateStatus_resolvedViaPatch_throws422() {
         when(userRepository.findByEmail("tech1@test.com")).thenReturn(Optional.of(userWith(2L, "tech1@test.com", Role.TECHNICIAN)));
         when(workOrderRepository.findById(20L)).thenReturn(Optional.of(workOrder));
 
         UpdateWorkOrderStatusRequest req = new UpdateWorkOrderStatusRequest();
         req.setStatus(IssueStatus.RESOLVED);
+
+        assertThrows(UnprocessableEntityException.class,
+                () -> technicianService.updateStatus(20L, req, "tech1@test.com"));
+    }
+
+    @Test
+    void updateStatus_inspectingToInProgressWithoutBeforePhoto_throws422() {
+        workOrder.setStatus(IssueStatus.INSPECTING);
+        when(userRepository.findByEmail("tech1@test.com")).thenReturn(Optional.of(userWith(2L, "tech1@test.com", Role.TECHNICIAN)));
+        when(workOrderRepository.findById(20L)).thenReturn(Optional.of(workOrder));
+
+        IssueMedia reportOnly = new IssueMedia();
+        reportOnly.setMediaType("REPORT");
+        when(mediaRepository.findByIssueIdOrderByUploadedAtAsc(10L)).thenReturn(List.of(reportOnly));
+
+        UpdateWorkOrderStatusRequest req = new UpdateWorkOrderStatusRequest();
+        req.setStatus(IssueStatus.IN_PROGRESS);
 
         assertThrows(UnprocessableEntityException.class,
                 () -> technicianService.updateStatus(20L, req, "tech1@test.com"));
