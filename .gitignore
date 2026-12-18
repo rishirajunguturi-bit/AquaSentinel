@@ -1,6 +1,8 @@
 # Environment files
 .env
 .env.*
+.env.local
+gmaps.json
 !.env.example
 
 # PDFs (per project rule)

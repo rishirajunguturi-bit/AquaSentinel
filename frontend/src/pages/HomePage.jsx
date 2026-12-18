@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { fetchHealth } from '../api/healthApi.js'
+import PageContainer from '../components/layout/PageContainer.jsx'
+import Card from '../components/ui/Card.jsx'
+import StatusBadge from '../components/ui/StatusBadge.jsx'
+import Loader from '../components/ui/Loader.jsx'
+import Alert from '../components/ui/Alert.jsx'
 
 function HomePage() {
   const [health, setHealth] = useState(null)
@@ -40,52 +45,56 @@ function HomePage() {
   }, [])
 
   return (
-    <div className="container py-5">
+    <PageContainer>
       <div className="row justify-content-center">
-        <div className="col-md-8 col-lg-6">
-          <div className="card shadow-sm">
-            <div className="card-body p-4">
-              <h1 className="h3 mb-2">AquaSentinel</h1>
-              <p className="text-muted mb-4">
-                Water Loss Reporting and Response — System Health
-              </p>
-
-              {loading && (
-                <div className="alert alert-info mb-0" role="status">
-                  Checking backend and MySQL connection...
-                </div>
-              )}
-
-              {!loading && error && (
-                <div className="alert alert-danger mb-0" role="alert">
-                  <strong>Error:</strong> {error}
-                </div>
-              )}
-
-              {!loading && !error && health && (
-                <div className="alert alert-success mb-0" role="status">
-                  <div>
-                    <strong>Status:</strong> {health.status}
-                  </div>
-                  <div>
-                    <strong>Database:</strong> {health.database}
-                  </div>
-                </div>
-              )}
-
-              <div className="mt-4 d-flex gap-2">
-                <Link to="/login" className="btn btn-primary">
-                  Login
-                </Link>
-                <Link to="/register" className="btn btn-outline-primary">
-                  Register (Reporter)
-                </Link>
+        <div className="col-lg-8">
+          <Card>
+            <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+              <div>
+                <h1 className="h3 fw-bold mb-1">AquaSentinel</h1>
+                <p className="text-muted mb-0">
+                  Community Water Loss Reporting &amp; Municipal Response
+                </p>
               </div>
+              {health && <StatusBadge status={health.status} />}
             </div>
-          </div>
+
+            {loading && <Loader message="Checking backend and MySQL connection..." />}
+
+            {!loading && error && (
+              <Alert variant="danger" className="mb-0">
+                <strong>Error:</strong> {error}
+              </Alert>
+            )}
+
+            {!loading && !error && health && (
+              <Alert variant="success" className="mb-0">
+                <div className="d-flex flex-wrap gap-3">
+                  <span>
+                    <strong>API Status:</strong> <StatusBadge status={health.status} />
+                  </span>
+                  <span>
+                    <strong>Database:</strong> <StatusBadge status={health.database} />
+                  </span>
+                </div>
+              </Alert>
+            )}
+
+            <div className="mt-4 d-flex gap-2 flex-wrap">
+              <Link to="/login" className="btn btn-aqua">
+                Login
+              </Link>
+              <Link to="/register" className="btn btn-aqua-outline">
+                Register
+              </Link>
+              <Link to="/coordinator/login" className="btn btn-outline-secondary">
+                Coordinator Login
+              </Link>
+            </div>
+          </Card>
         </div>
       </div>
-    </div>
+    </PageContainer>
   )
 }
 

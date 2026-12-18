@@ -13,6 +13,11 @@ Set your MySQL credentials in the PowerShell session before starting the backend
 ```powershell
 $env:DB_USERNAME="root"
 $env:DB_PASSWORD="your_mysql_password"
+$env:JWT_SECRET="aquasentinel-dev-secret-key-at-least-32-chars"
+$env:SEED_COORDINATOR_PASSWORD="your_coord_password"
+$env:SEED_TECH1_PASSWORD="your_tech1_password"
+$env:SEED_TECH2_PASSWORD="your_tech2_password"
+$env:TECHNICIAN_INVITE_CODE="your_technician_invite_code"
 ```
 
 ## 2. Run the Backend (`/backend`)

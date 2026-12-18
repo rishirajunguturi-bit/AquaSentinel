@@ -1,0 +1,66 @@
+:root {
+  --aqua-primary: #0b4f6c;
+  --aqua-primary-hover: #083b52;
+  --aqua-teal: #0d9488;
+  --aqua-teal-soft: #e6f6f4;
+  --aqua-bg: #f4f8fb;
+  --aqua-surface: #ffffff;
+  --aqua-border: #dbe7ef;
+  --aqua-text: #163242;
+  --aqua-muted: #5a7484;
+}
+
+body {
+  background-color: var(--aqua-bg);
+  color: var(--aqua-text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.aqua-navbar {
+  background-color: var(--aqua-primary);
+  border-bottom: 3px solid var(--aqua-teal);
+}
+
+.aqua-card {
+  background-color: var(--aqua-surface);
+  border: 1px solid var(--aqua-border);
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 16px rgba(11, 79, 108, 0.06);
+}
+
+.btn-aqua {
+  background-color: var(--aqua-primary);
+  border-color: var(--aqua-primary);
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.btn-aqua:hover,
+.btn-aqua:focus {
+  background-color: var(--aqua-primary-hover);
+  border-color: var(--aqua-primary-hover);
+  color: #ffffff;
+}
+
+.btn-aqua-outline {
+  border-color: var(--aqua-primary);
+  color: var(--aqua-primary);
+  font-weight: 500;
+}
+
+.btn-aqua-outline:hover,
+.btn-aqua-outline:focus {
+  background-color: var(--aqua-primary);
+  color: #ffffff;
+}
+
+.aqua-input:focus {
+  border-color: var(--aqua-teal);
+  box-shadow: 0 0 0 0.2rem rgba(13, 148, 136, 0.2);
+}
+
+.aqua-empty-state {
+  background-color: var(--aqua-bg);
+  border: 1px dashed var(--aqua-border);
+  border-radius: 0.75rem;
+}
