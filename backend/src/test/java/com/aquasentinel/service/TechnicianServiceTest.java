@@ -11,6 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -18,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -29,6 +33,7 @@ class TechnicianServiceTest {
 
     @Mock private WorkOrderRepository workOrderRepository;
     @Mock private WaterIssueRepository issueRepository;
+    @Mock private IssueMediaRepository mediaRepository;
     @Mock private IssueEventRepository eventRepository;
     @Mock private ResolutionRepository resolutionRepository;
     @Mock private UserRepository userRepository;
@@ -45,6 +50,7 @@ class TechnicianServiceTest {
         technicianService = new TechnicianService(
                 workOrderRepository,
                 issueRepository,
+                mediaRepository,
                 eventRepository,
                 resolutionRepository,
                 userRepository,
@@ -152,6 +158,10 @@ class TechnicianServiceTest {
         WorkOrderDetailResponse inspecting = technicianService.updateStatus(20L, req, "tech1@test.com");
         assertEquals("INSPECTING", inspecting.status());
 
+        IssueMedia beforeMedia = new IssueMedia();
+        beforeMedia.setMediaType("BEFORE_REPAIR");
+        when(mediaRepository.findByIssueIdOrderByUploadedAtAsc(10L)).thenReturn(java.util.List.of(beforeMedia));
+
         req.setStatus(IssueStatus.IN_PROGRESS);
         WorkOrderDetailResponse inProgress = technicianService.updateStatus(20L, req, "tech1@test.com");
         assertEquals("IN_PROGRESS", inProgress.status());
@@ -162,5 +172,18 @@ class TechnicianServiceTest {
         assertEquals("Replaced valve", resolved.repairNotes());
         assertEquals(IssueStatus.RESOLVED, workOrder.getStatus());
         assertEquals(IssueStatus.RESOLVED, issue.getStatus());
+        // Notifies reporter (1L) and coordinator (3L)
+        verify(notificationRepository, atLeast(2)).save(any(Notification.class));
+    }
+
+    @Test
+    void getMyWorkOrders_noStatusAndValidStatus_succeeds() {
+        when(userRepository.findByEmail("tech1@test.com")).thenReturn(Optional.of(userWith(2L, "tech1@test.com", Role.TECHNICIAN)));
+        PageRequest pageable = PageRequest.of(0, 10);
+        when(workOrderRepository.findByTechnicianId(2L, pageable)).thenReturn(new PageImpl<>(List.of(workOrder)));
+        when(workOrderRepository.findByTechnicianIdAndStatus(2L, IssueStatus.ASSIGNED, pageable)).thenReturn(new PageImpl<>(List.of(workOrder)));
+
+        assertEquals(1, technicianService.getMyWorkOrders("tech1@test.com", null, pageable).getTotalElements());
+        assertEquals(1, technicianService.getMyWorkOrders("tech1@test.com", IssueStatus.ASSIGNED, pageable).getTotalElements());
     }
 }

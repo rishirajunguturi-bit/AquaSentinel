@@ -1,6 +1,7 @@
 package com.aquasentinel.service;
 
 import com.aquasentinel.dto.AssignRequest;
+import com.aquasentinel.dto.DuplicateCandidateResponse;
 import com.aquasentinel.dto.IssueResponse;
 import com.aquasentinel.dto.TriageRequest;
 import com.aquasentinel.dto.WorkOrderResponse;
@@ -176,5 +177,70 @@ class CoordinatorServiceTest {
         ResponseEntity<Map<String, String>> unprocRes = handler.handleUnprocessable(
                 new UnprocessableEntityException("Invalid duplicate"));
         assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, unprocRes.getStatusCode());
+    }
+
+    @Test
+    void getDuplicateCandidates_29mIncluded_31mExcluded() {
+        WaterIssue base = issueWith(5L, IssueStatus.OPEN, null);
+        base.setLatitude(new BigDecimal("12.971600"));
+        base.setLongitude(new BigDecimal("77.594600"));
+
+        // ~29 m north: +0.000260 deg lat (~28.9 m)
+        WaterIssue near29m = issueWith(6L, IssueStatus.OPEN, null);
+        near29m.setReporterId(20L);
+        near29m.setLatitude(new BigDecimal("12.971860"));
+        near29m.setLongitude(new BigDecimal("77.594600"));
+
+        // ~31 m north: +0.000280 deg lat (~31.1 m)
+        WaterIssue far31m = issueWith(7L, IssueStatus.OPEN, null);
+        far31m.setLatitude(new BigDecimal("12.971880"));
+        far31m.setLongitude(new BigDecimal("77.594600"));
+
+        when(issueRepository.findById(5L)).thenReturn(Optional.of(base));
+        when(issueRepository.findDuplicateBoundingBoxCandidates(any(), eq(5L), anyList(), any(), any(), any(), any()))
+                .thenReturn(List.of(near29m, far31m));
+
+        List<DuplicateCandidateResponse> candidates = coordinatorService.getDuplicateCandidates(5L);
+        assertEquals(1, candidates.size());
+        assertEquals(6L, candidates.get(0).id());
+        assertTrue(candidates.get(0).differentReporter());
+    }
+
+    @Test
+    void triageIssue_outsideRadius_throws422() {
+        WaterIssue base = issueWith(5L, IssueStatus.OPEN, null);
+        base.setLatitude(new BigDecimal("12.971600"));
+        base.setLongitude(new BigDecimal("77.594600"));
+
+        WaterIssue far = issueWith(7L, IssueStatus.OPEN, null);
+        far.setLatitude(new BigDecimal("12.972000")); // ~44 m away
+        far.setLongitude(new BigDecimal("77.594600"));
+
+        when(userRepository.findByEmail("coord@test.com")).thenReturn(Optional.of(userWithId(1L, "coord@test.com", Role.COORDINATOR)));
+        when(issueRepository.findById(5L)).thenReturn(Optional.of(base));
+        when(issueRepository.findById(7L)).thenReturn(Optional.of(far));
+
+        TriageRequest req = new TriageRequest();
+        req.setDuplicateOf(7L);
+
+        assertThrows(UnprocessableEntityException.class,
+                () -> coordinatorService.triageIssue(5L, req, "coord@test.com"));
+    }
+
+    @Test
+    void triageIssue_differentCategory_throws422() {
+        WaterIssue base = issueWith(5L, IssueStatus.OPEN, null);
+        WaterIssue otherCat = issueWith(8L, IssueStatus.OPEN, null);
+        otherCat.setCategory(IssueCategory.TANK_OVERFLOW);
+
+        when(userRepository.findByEmail("coord@test.com")).thenReturn(Optional.of(userWithId(1L, "coord@test.com", Role.COORDINATOR)));
+        when(issueRepository.findById(5L)).thenReturn(Optional.of(base));
+        when(issueRepository.findById(8L)).thenReturn(Optional.of(otherCat));
+
+        TriageRequest req = new TriageRequest();
+        req.setDuplicateOf(8L);
+
+        assertThrows(UnprocessableEntityException.class,
+                () -> coordinatorService.triageIssue(5L, req, "coord@test.com"));
     }
 }

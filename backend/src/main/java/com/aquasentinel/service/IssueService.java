@@ -24,6 +24,8 @@ public class IssueService {
     private final IssueMediaRepository mediaRepository;
     private final IssueEventRepository eventRepository;
     private final FeedbackRepository feedbackRepository;
+    private final WorkOrderRepository workOrderRepository;
+    private final ResolutionRepository resolutionRepository;
     private final UserRepository userRepository;
     private final FileStorageService fileStorageService;
     private final NotificationService notificationService;
@@ -33,6 +35,8 @@ public class IssueService {
             IssueMediaRepository mediaRepository,
             IssueEventRepository eventRepository,
             FeedbackRepository feedbackRepository,
+            WorkOrderRepository workOrderRepository,
+            ResolutionRepository resolutionRepository,
             UserRepository userRepository,
             FileStorageService fileStorageService,
             NotificationService notificationService) {
@@ -40,6 +44,8 @@ public class IssueService {
         this.mediaRepository = mediaRepository;
         this.eventRepository = eventRepository;
         this.feedbackRepository = feedbackRepository;
+        this.workOrderRepository = workOrderRepository;
+        this.resolutionRepository = resolutionRepository;
         this.userRepository = userRepository;
         this.fileStorageService = fileStorageService;
         this.notificationService = notificationService;
@@ -62,6 +68,7 @@ public class IssueService {
         issue.setLatitude(req.getLatitude());
         issue.setLongitude(req.getLongitude());
         issue.setAddress(req.getAddress().trim());
+        issue.setLandmark(req.getLandmark() != null && !req.getLandmark().isBlank() ? req.getLandmark().trim() : null);
         issue.setObservedAt(req.getObservedAt());
         issue.setSeverity(req.getSeverity());
         issue.setStatus(IssueStatus.OPEN);
@@ -79,7 +86,7 @@ public class IssueService {
 
         notificationService.notifyUser(reporterId, "Issue #" + saved.getId() + " submitted (OPEN).");
 
-        return toResponse(saved, List.of(), List.of(event), null);
+        return toResponse(saved, List.of(), List.of(event), null, null, null);
     }
 
     @Transactional
@@ -104,24 +111,63 @@ public class IssueService {
                 ? issueRepository.findByReporterIdAndStatus(reporterId, status, pageable)
                 : issueRepository.findByReporterId(reporterId, pageable);
 
-        return page.map(issue -> toResponse(issue, List.of(), List.of(), null));
+        return page.map(issue -> toResponse(issue, List.of(), List.of(), null, null, null));
     }
 
-    public IssueResponse getIssueDetail(Long issueId, String reporterEmail) {
-        Long reporterId = getUserIdByEmail(reporterEmail);
-        WaterIssue issue = getOwnedIssue(issueId, reporterId);
+    public IssueResponse getIssueDetail(Long issueId, String callerEmail) {
+        User caller = userRepository.findByEmail(callerEmail)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        WaterIssue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+
+        assertCanViewIssue(issue, caller);
 
         List<IssueMedia> media = mediaRepository.findByIssueIdOrderByUploadedAtAsc(issueId);
         List<IssueEvent> events = eventRepository.findByIssueIdOrderByCreatedAtAsc(issueId);
         Feedback feedback = feedbackRepository.findByIssueIdAndCycle(issueId, issue.getReopenCount()).orElse(null);
+        WorkOrder latestWo = workOrderRepository.findFirstByIssueIdOrderByCreatedAtDesc(issueId).orElse(null);
+        IssueResponse.AssignmentItem assignment = latestWo != null
+                ? new IssueResponse.AssignmentItem(
+                        latestWo.getId(),
+                        latestWo.getTechnicianId(),
+                        userRepository.findById(latestWo.getTechnicianId())
+                                .map(User::getName)
+                                .orElse("Technician #" + latestWo.getTechnicianId()),
+                        latestWo.getDueAt(),
+                        latestWo.getStatus().name())
+                : null;
+        IssueResponse.ResolutionItem resolution = latestWo != null
+                ? resolutionRepository.findByWorkOrderId(latestWo.getId())
+                        .map(r -> new IssueResponse.ResolutionItem(
+                                r.getId(), r.getRepairNotes(), r.getResolvedAt(), r.getEvidenceUrl()))
+                        .orElse(null)
+                : null;
 
-        return toResponse(issue, media, events, feedback);
+        return toResponse(issue, media, events, feedback, assignment, resolution);
     }
 
-    public byte[] getOwnedMediaBytes(Long issueId, String filename, String reporterEmail) {
-        Long reporterId = getUserIdByEmail(reporterEmail);
-        getOwnedIssue(issueId, reporterId);
+    public byte[] getOwnedMediaBytes(Long issueId, String filename, String callerEmail) {
+        User caller = userRepository.findByEmail(callerEmail)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        WaterIssue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+
+        assertCanViewIssue(issue, caller);
         return fileStorageService.loadImage(filename);
+    }
+
+    private void assertCanViewIssue(WaterIssue issue, User caller) {
+        if (caller.getRole() == Role.COORDINATOR) {
+            return;
+        }
+        if (caller.getRole() == Role.REPORTER && issue.getReporterId().equals(caller.getId())) {
+            return;
+        }
+        if (caller.getRole() == Role.TECHNICIAN
+                && workOrderRepository.existsByIssueIdAndTechnicianId(issue.getId(), caller.getId())) {
+            return;
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to view this issue");
     }
 
     @Transactional
@@ -190,7 +236,9 @@ public class IssueService {
             WaterIssue issue,
             List<IssueMedia> media,
             List<IssueEvent> events,
-            Feedback feedback) {
+            Feedback feedback,
+            IssueResponse.AssignmentItem activeAssignment,
+            IssueResponse.ResolutionItem resolution) {
         List<IssueResponse.MediaItem> mediaItems = media.stream()
                 .map(m -> new IssueResponse.MediaItem(m.getId(), m.getFileUrl(), m.getMediaType(), m.getUploadedAt()))
                 .toList();
@@ -209,15 +257,21 @@ public class IssueService {
                         feedback.getId(), feedback.getCycle(), feedback.getRating(), feedback.getComment(), feedback.getCreatedAt())
                 : null;
 
+        String reporterName = userRepository.findById(issue.getReporterId())
+                .map(User::getName)
+                .orElse("Unknown");
+
         return new IssueResponse(
                 issue.getId(),
                 issue.getReporterId(),
+                reporterName,
                 issue.getCategory().name(),
                 issue.getDescription(),
                 issue.getLatitude(),
                 issue.getLongitude(),
                 issue.getAddress(),
-                issue.getSeverity(),
+                issue.getLandmark(),
+                issue.getSeverity() != null ? issue.getSeverity().name() : null,
                 issue.getPriority() != null ? issue.getPriority().name() : null,
                 issue.getStatus().name(),
                 issue.getObservedAt(),
@@ -226,7 +280,9 @@ public class IssueService {
                 issue.getUpdatedAt(),
                 mediaItems,
                 eventItems,
-                feedbackItem
+                feedbackItem,
+                activeAssignment,
+                resolution
         );
     }
 }

@@ -59,7 +59,7 @@ public class IssueController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('REPORTER')")
+    @PreAuthorize("hasAnyRole('REPORTER', 'COORDINATOR', 'TECHNICIAN')")
     public ResponseEntity<IssueResponse> getIssueDetail(
             @PathVariable Long id,
             Authentication authentication) {
@@ -67,7 +67,7 @@ public class IssueController {
     }
 
     @GetMapping("/{id}/media/{filename}")
-    @PreAuthorize("hasRole('REPORTER')")
+    @PreAuthorize("hasAnyRole('REPORTER', 'COORDINATOR', 'TECHNICIAN')")
     public ResponseEntity<byte[]> getMedia(
             @PathVariable Long id,
             @PathVariable String filename,

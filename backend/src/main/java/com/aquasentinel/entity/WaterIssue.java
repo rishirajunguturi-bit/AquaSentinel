@@ -12,7 +12,8 @@ import java.time.Instant;
         @Index(name = "idx_water_issue_priority", columnList = "priority"),
         @Index(name = "idx_water_issue_category", columnList = "category"),
         @Index(name = "idx_water_issue_created_at", columnList = "created_at"),
-        @Index(name = "idx_water_issue_reporter_id", columnList = "reporter_id")
+        @Index(name = "idx_water_issue_reporter_id", columnList = "reporter_id"),
+        @Index(name = "idx_water_issue_cat_lat_lng", columnList = "category, latitude, longitude")
     }
 )
 public class WaterIssue {
@@ -44,10 +45,13 @@ public class WaterIssue {
     @Column(length = 500)
     private String address;
 
-    @Column(length = 50)
-    private String severity;
+    @Column(length = 255)
+    private String landmark;
 
-    @Enumerated(EnumType.STRING)
+    @Column(length = 50)
+    private Priority severity;
+
+    @Column(length = 50)
     private Priority priority;
 
     @Enumerated(EnumType.STRING)
@@ -96,8 +100,10 @@ public class WaterIssue {
     public void setLongitude(BigDecimal longitude) { this.longitude = longitude; }
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
-    public String getSeverity() { return severity; }
-    public void setSeverity(String severity) { this.severity = severity; }
+    public String getLandmark() { return landmark; }
+    public void setLandmark(String landmark) { this.landmark = landmark; }
+    public Priority getSeverity() { return severity; }
+    public void setSeverity(Priority severity) { this.severity = severity; }
     public Priority getPriority() { return priority; }
     public void setPriority(Priority priority) { this.priority = priority; }
     public IssueStatus getStatus() { return status; }

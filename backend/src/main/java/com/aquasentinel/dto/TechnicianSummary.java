@@ -1,3 +1,12 @@
 package com.aquasentinel.dto;
 
-public record TechnicianSummary(Long id, String name) {}
+import java.math.BigDecimal;
+
+public record TechnicianSummary(
+        Long id,
+        String name,
+        String baseAddress,
+        BigDecimal baseLat,
+        BigDecimal baseLng,
+        boolean blocked
+) {}

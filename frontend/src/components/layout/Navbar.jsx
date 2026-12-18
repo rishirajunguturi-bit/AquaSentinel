@@ -41,6 +41,14 @@ function Navbar() {
               <Link className="nav-link text-white" to={roleHomePath(user.role)}>
                 Dashboard
               </Link>
+              {user.role === 'REPORTER' && (
+                <Link className="nav-link text-white-50" to="/reporter/reports">
+                  My Reports
+                </Link>
+              )}
+              <Link className="nav-link text-white-50" to="/notifications">
+                Inbox
+              </Link>
               <StatusBadge status={user.role} />
               <button
                 type="button"

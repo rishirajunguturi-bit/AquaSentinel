@@ -5,6 +5,7 @@ import com.aquasentinel.entity.*;
 import com.aquasentinel.exception.UnprocessableEntityException;
 import com.aquasentinel.repository.*;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -13,7 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -31,6 +34,9 @@ public class CoordinatorService {
     private final WorkOrderRepository workOrderRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+
+    @Value("${app.duplicate.radius-meters:30}")
+    private double duplicateRadiusMeters = 30.0;
 
     public CoordinatorService(
             WaterIssueRepository issueRepository,
@@ -82,7 +88,47 @@ public class CoordinatorService {
 
     public List<TechnicianSummary> listTechnicians() {
         return userRepository.findByRole(Role.TECHNICIAN).stream()
-                .map(u -> new TechnicianSummary(u.getId(), u.getName()))
+                .map(u -> new TechnicianSummary(
+                        u.getId(), u.getName(), u.getBaseAddress(), u.getBaseLat(), u.getBaseLng(), u.isAssignmentBlocked()))
+                .toList();
+    }
+
+    public List<DuplicateCandidateResponse> getDuplicateCandidates(Long issueId) {
+        WaterIssue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+
+        double lat = issue.getLatitude().doubleValue();
+        double lng = issue.getLongitude().doubleValue();
+        double latDelta = duplicateRadiusMeters / 111_320.0;
+        double lngDelta = duplicateRadiusMeters / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians(lat))));
+
+        List<WaterIssue> boxCandidates = issueRepository.findDuplicateBoundingBoxCandidates(
+                issue.getCategory(),
+                issueId,
+                List.of(IssueStatus.DUPLICATE, IssueStatus.RESOLVED),
+                BigDecimal.valueOf(lat - latDelta),
+                BigDecimal.valueOf(lat + latDelta),
+                BigDecimal.valueOf(lng - lngDelta),
+                BigDecimal.valueOf(lng + lngDelta)
+        );
+
+        return boxCandidates.stream()
+                .map(c -> {
+                    double dist = haversineMeters(
+                            lat, lng,
+                            c.getLatitude().doubleValue(), c.getLongitude().doubleValue());
+                    return new DuplicateCandidateResponse(
+                            c.getId(),
+                            c.getAddress(),
+                            c.getStatus().name(),
+                            c.getCreatedAt(),
+                            Math.round(dist * 10.0) / 10.0,
+                            !c.getReporterId().equals(issue.getReporterId())
+                    );
+                })
+                .filter(c -> c.distanceMeters() <= duplicateRadiusMeters)
+                .sorted(Comparator.comparingDouble(DuplicateCandidateResponse::distanceMeters))
+                .limit(10)
                 .toList();
     }
 
@@ -110,18 +156,28 @@ public class CoordinatorService {
             }
             WaterIssue canonical = issueRepository.findById(req.getDuplicateOf())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Canonical issue not found"));
-            if (canonical.getStatus() == IssueStatus.DUPLICATE) {
-                throw new UnprocessableEntityException("Cannot link to another DUPLICATE issue");
+            if (canonical.getStatus() == IssueStatus.DUPLICATE || canonical.getStatus() == IssueStatus.RESOLVED) {
+                throw new UnprocessableEntityException("Cannot link to a DUPLICATE or RESOLVED issue");
+            }
+            if (canonical.getCategory() != issue.getCategory()) {
+                throw new UnprocessableEntityException("Duplicate must have the same category");
+            }
+            double dist = haversineMeters(
+                    issue.getLatitude().doubleValue(), issue.getLongitude().doubleValue(),
+                    canonical.getLatitude().doubleValue(), canonical.getLongitude().doubleValue());
+            if (dist > duplicateRadiusMeters) {
+                throw new UnprocessableEntityException("Original issue is outside the " + (int) duplicateRadiusMeters + " m radius");
             }
 
             issue.setDuplicateOf(canonical);
             issue.setStatus(IssueStatus.DUPLICATE);
             WaterIssue saved = issueRepository.save(issue);
 
+            String distanceText = String.format("%.1f m", dist);
             saveEvent(saved, coordinatorId, oldStatus, IssueStatus.DUPLICATE,
-                    req.getNote() != null ? req.getNote() : "Marked duplicate of #" + canonical.getId());
+                    req.getNote() != null ? req.getNote() : "Marked duplicate of #" + canonical.getId() + " (" + distanceText + ")");
             notificationService.notifyUser(saved.getReporterId(),
-                    "Issue #" + saved.getId() + " was marked as DUPLICATE of #" + canonical.getId() + ".");
+                    "Issue #" + saved.getId() + " was linked as a duplicate of #" + canonical.getId() + ".");
             return toIssueResponse(saved);
         }
 
@@ -160,6 +216,10 @@ public class CoordinatorService {
         if (technician.getRole() != Role.TECHNICIAN) {
             throw new UnprocessableEntityException("Assigned user must have TECHNICIAN role");
         }
+        if (technician.isAssignmentBlocked()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Technician is blocked due to an overdue escalated work order");
+        }
 
         IssueStatus oldStatus = issue.getStatus();
         issue.setStatus(IssueStatus.ASSIGNED);
@@ -189,6 +249,28 @@ public class CoordinatorService {
         );
     }
 
+    @Transactional
+    public void sendReporterUpdate(Long issueId, String message, String coordinatorEmail) {
+        Long coordinatorId = getUserIdByEmail(coordinatorEmail);
+        WaterIssue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+
+        String trimmed = message.trim();
+        saveEvent(issue, coordinatorId, issue.getStatus(), issue.getStatus(), "Coordinator update: " + trimmed);
+        notificationService.notifyUser(issue.getReporterId(),
+                "Update on Issue #" + issue.getId() + ": " + trimmed);
+    }
+
+    private double haversineMeters(double lat1, double lon1, double lat2, double lon2) {
+        double r = 6_371_000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
     private Long getUserIdByEmail(String email) {
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"))
@@ -206,15 +288,20 @@ public class CoordinatorService {
     }
 
     private IssueResponse toIssueResponse(WaterIssue issue) {
+        String reporterName = userRepository.findById(issue.getReporterId())
+                .map(User::getName)
+                .orElse("Unknown");
         return new IssueResponse(
                 issue.getId(),
                 issue.getReporterId(),
+                reporterName,
                 issue.getCategory().name(),
                 issue.getDescription(),
                 issue.getLatitude(),
                 issue.getLongitude(),
                 issue.getAddress(),
-                issue.getSeverity(),
+                issue.getLandmark(),
+                issue.getSeverity() != null ? issue.getSeverity().name() : null,
                 issue.getPriority() != null ? issue.getPriority().name() : null,
                 issue.getStatus().name(),
                 issue.getObservedAt(),
@@ -223,6 +310,8 @@ public class CoordinatorService {
                 issue.getUpdatedAt(),
                 List.of(),
                 List.of(),
+                null,
+                null,
                 null
         );
     }

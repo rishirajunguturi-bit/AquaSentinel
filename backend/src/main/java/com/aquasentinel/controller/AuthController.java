@@ -50,8 +50,6 @@ public class AuthController {
         Role requestedRole = request.getRole();
         if (requestedRole == Role.COORDINATOR) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Coordinator registration is not allowed");
-        } else if (requestedRole == Role.TECHNICIAN) {
-            validateInviteCode(request.getAccessCode(), technicianInviteCode);
         }
 
         User user = new User();

@@ -19,13 +19,10 @@ function RegisterPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState('REPORTER')
-  const [accessCode, setAccessCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const { saveAuth } = useAuth()
   const navigate = useNavigate()
-
-  const needsAccessCode = role === 'TECHNICIAN'
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -33,9 +30,6 @@ function RegisterPage() {
     setError(null)
     try {
       const payload = { name, email, password, role }
-      if (needsAccessCode) {
-        payload.accessCode = accessCode
-      }
       const res = await axiosClient.post('/api/auth/register', payload)
       saveAuth(res.data)
       navigate(roleHomePath(res.data.role))
@@ -85,15 +79,6 @@ function RegisterPage() {
                 <option value="REPORTER">Reporter</option>
                 <option value="TECHNICIAN">Technician</option>
               </Input>
-              {needsAccessCode && (
-                <Input
-                  label="Staff Access Code"
-                  type="password"
-                  value={accessCode}
-                  onChange={(e) => setAccessCode(e.target.value)}
-                  required
-                />
-              )}
               <Button type="submit" className="w-100" disabled={loading}>
                 {loading ? 'Creating account...' : 'Register'}
               </Button>

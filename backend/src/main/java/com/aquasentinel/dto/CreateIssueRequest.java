@@ -1,6 +1,7 @@
 package com.aquasentinel.dto;
 
 import com.aquasentinel.entity.IssueCategory;
+import com.aquasentinel.entity.Priority;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -26,11 +27,14 @@ public class CreateIssueRequest {
     @NotBlank(message = "Address is required")
     private String address;
 
+    private String landmark;
+
     @NotNull(message = "Observed time is required")
     @PastOrPresent(message = "Observed time cannot be in the future")
     private Instant observedAt;
 
-    private String severity;
+    @NotNull(message = "Severity is required")
+    private Priority severity;
 
     public IssueCategory getCategory() { return category; }
     public void setCategory(IssueCategory category) { this.category = category; }
@@ -42,8 +46,10 @@ public class CreateIssueRequest {
     public void setLongitude(BigDecimal longitude) { this.longitude = longitude; }
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
+    public String getLandmark() { return landmark; }
+    public void setLandmark(String landmark) { this.landmark = landmark; }
     public Instant getObservedAt() { return observedAt; }
     public void setObservedAt(Instant observedAt) { this.observedAt = observedAt; }
-    public String getSeverity() { return severity; }
-    public void setSeverity(String severity) { this.severity = severity; }
+    public Priority getSeverity() { return severity; }
+    public void setSeverity(Priority severity) { this.severity = severity; }
 }

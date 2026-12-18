@@ -20,6 +20,13 @@ public class Notification {
     @Column(name = "is_read", nullable = false)
     private boolean isRead = false;
 
+    @Column(length = 50)
+    private String type = "INFO";
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private NotificationPriority priority = NotificationPriority.NORMAL;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -45,6 +52,10 @@ public class Notification {
     public void setMessage(String message) { this.message = message; }
     public boolean isRead() { return isRead; }
     public void setRead(boolean read) { isRead = read; }
+    public String getType() { return type; }
+    public void setType(String type) { this.type = type; }
+    public NotificationPriority getPriority() { return priority; }
+    public void setPriority(NotificationPriority priority) { this.priority = priority; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

@@ -40,6 +40,12 @@ public class CoordinatorController {
         return ResponseEntity.ok(coordinatorService.listIssues(status, category, priority, area, q, pageable));
     }
 
+    @GetMapping("/api/issues/{id}/duplicate-candidates")
+    @PreAuthorize("hasRole('COORDINATOR')")
+    public ResponseEntity<List<DuplicateCandidateResponse>> getDuplicateCandidates(@PathVariable Long id) {
+        return ResponseEntity.ok(coordinatorService.getDuplicateCandidates(id));
+    }
+
     @PatchMapping("/api/issues/{id}/triage")
     @PreAuthorize("hasRole('COORDINATOR')")
     public ResponseEntity<IssueResponse> triageIssue(
@@ -63,5 +69,15 @@ public class CoordinatorController {
     @PreAuthorize("hasRole('COORDINATOR')")
     public ResponseEntity<List<TechnicianSummary>> listTechnicians() {
         return ResponseEntity.ok(coordinatorService.listTechnicians());
+    }
+
+    @PostMapping("/api/issues/{id}/updates")
+    @PreAuthorize("hasRole('COORDINATOR')")
+    public ResponseEntity<Void> sendReporterUpdate(
+            @PathVariable Long id,
+            @Valid @RequestBody CoordinatorUpdateRequest request,
+            Authentication authentication) {
+        coordinatorService.sendReporterUpdate(id, request.getMessage(), authentication.getName());
+        return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 }

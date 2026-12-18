@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import axiosClient from '../api/axiosClient.js'
 import { useAuth } from '../context/AuthContext.jsx'
@@ -15,6 +15,14 @@ function CoordinatorLoginPage() {
   const [error, setError] = useState(null)
   const { saveAuth } = useAuth()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    const msg = sessionStorage.getItem('authMessage')
+    if (msg) {
+      setError(msg)
+      sessionStorage.removeItem('authMessage')
+    }
+  }, [])
 
   async function handleSubmit(e) {
     e.preventDefault()

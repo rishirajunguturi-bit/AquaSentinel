@@ -1,5 +1,6 @@
 package com.aquasentinel.service;
 
+import com.aquasentinel.dto.IssueResponse;
 import com.aquasentinel.dto.ResolutionResponse;
 import com.aquasentinel.dto.UpdateWorkOrderStatusRequest;
 import com.aquasentinel.dto.WorkOrderDetailResponse;
@@ -15,6 +16,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -28,6 +30,7 @@ public class TechnicianService {
 
     private final WorkOrderRepository workOrderRepository;
     private final WaterIssueRepository issueRepository;
+    private final IssueMediaRepository mediaRepository;
     private final IssueEventRepository eventRepository;
     private final ResolutionRepository resolutionRepository;
     private final UserRepository userRepository;
@@ -37,6 +40,7 @@ public class TechnicianService {
     public TechnicianService(
             WorkOrderRepository workOrderRepository,
             WaterIssueRepository issueRepository,
+            IssueMediaRepository mediaRepository,
             IssueEventRepository eventRepository,
             ResolutionRepository resolutionRepository,
             UserRepository userRepository,
@@ -44,6 +48,7 @@ public class TechnicianService {
             NotificationService notificationService) {
         this.workOrderRepository = workOrderRepository;
         this.issueRepository = issueRepository;
+        this.mediaRepository = mediaRepository;
         this.eventRepository = eventRepository;
         this.resolutionRepository = resolutionRepository;
         this.userRepository = userRepository;
@@ -51,12 +56,16 @@ public class TechnicianService {
         this.notificationService = notificationService;
     }
 
-    public Page<WorkOrderDetailResponse> getMyWorkOrders(String techEmail, Pageable pageable) {
+    @Transactional(readOnly = true)
+    public Page<WorkOrderDetailResponse> getMyWorkOrders(String techEmail, IssueStatus status, Pageable pageable) {
         User tech = getUserByEmail(techEmail);
-        return workOrderRepository.findByTechnicianId(tech.getId(), pageable)
-                .map(this::toDetailResponse);
+        Page<WorkOrder> page = (status != null)
+                ? workOrderRepository.findByTechnicianIdAndStatus(tech.getId(), status, pageable)
+                : workOrderRepository.findByTechnicianId(tech.getId(), pageable);
+        return page.map(this::toDetailResponse);
     }
 
+    @Transactional(readOnly = true)
     public WorkOrderDetailResponse getWorkOrderDetail(Long workOrderId, String techEmail) {
         User tech = getUserByEmail(techEmail);
         WorkOrder wo = getAssignedWorkOrder(workOrderId, tech.getId());
@@ -83,6 +92,15 @@ public class TechnicianService {
                     "Invalid status transition from " + current + " to " + target);
         }
 
+        if (target == IssueStatus.IN_PROGRESS) {
+            boolean hasBeforePhoto = mediaRepository.findByIssueIdOrderByUploadedAtAsc(wo.getIssue().getId())
+                    .stream()
+                    .anyMatch(m -> "BEFORE_REPAIR".equals(m.getMediaType()));
+            if (!hasBeforePhoto) {
+                throw new UnprocessableEntityException("A BEFORE photo is required before starting repair (IN_PROGRESS)");
+            }
+        }
+
         wo.setStatus(target);
         WorkOrder savedWo = workOrderRepository.save(wo);
 
@@ -102,8 +120,27 @@ public class TechnicianService {
 
         notificationService.notifyUser(issue.getReporterId(),
                 "Issue #" + issue.getId() + " status updated to " + target + ".");
+        notificationService.notifyUser(wo.getAssignedBy(),
+                "Work order #" + wo.getId() + " for Issue #" + issue.getId() + " updated to " + target + ".");
 
         return toDetailResponse(savedWo);
+    }
+
+    @Transactional
+    public IssueResponse.MediaItem uploadBeforePhoto(Long workOrderId, MultipartFile file, String techEmail) {
+        User tech = getUserByEmail(techEmail);
+        WorkOrder wo = getAssignedWorkOrder(workOrderId, tech.getId());
+        if (wo.getStatus() != IssueStatus.ACCEPTED && wo.getStatus() != IssueStatus.INSPECTING) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Before photo can only be uploaded after accepting the job");
+        }
+        String filename = fileStorageService.storeImage(file);
+        IssueMedia media = new IssueMedia();
+        media.setIssue(wo.getIssue());
+        media.setFileUrl("/api/work-orders/" + workOrderId + "/evidence/" + filename);
+        media.setMediaType("BEFORE_REPAIR");
+        media.setUploadedAt(Instant.now());
+        IssueMedia saved = mediaRepository.save(media);
+        return new IssueResponse.MediaItem(saved.getId(), saved.getFileUrl(), saved.getMediaType(), saved.getUploadedAt());
     }
 
     @Transactional
@@ -165,6 +202,8 @@ public class TechnicianService {
 
         notificationService.notifyUser(issue.getReporterId(),
                 "Issue #" + issue.getId() + " has been RESOLVED.");
+        notificationService.notifyUser(wo.getAssignedBy(),
+                "Work order #" + wo.getId() + " for Issue #" + issue.getId() + " was RESOLVED.");
 
         return new ResolutionResponse(
                 savedRes.getId(),
@@ -193,6 +232,38 @@ public class TechnicianService {
         return fileStorageService.loadImage(filename);
     }
 
+    @Transactional
+    public void submitOverdueExplanation(Long workOrderId, String explanation, String techEmail) {
+        User tech = getUserByEmail(techEmail);
+        WorkOrder wo = getAssignedWorkOrder(workOrderId, tech.getId());
+
+        if (wo.getExplanationSubmittedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Overdue explanation already submitted");
+        }
+
+        wo.setOverdueExplanation(explanation.trim());
+        wo.setExplanationSubmittedAt(Instant.now());
+        workOrderRepository.save(wo);
+
+        tech.setAssignmentBlocked(false);
+        userRepository.save(tech);
+
+        IssueEvent event = new IssueEvent();
+        event.setIssue(wo.getIssue());
+        event.setActorId(tech.getId());
+        event.setOldStatus(wo.getStatus());
+        event.setNewStatus(wo.getStatus());
+        event.setNote("Overdue explanation submitted: " + explanation.trim());
+        eventRepository.save(event);
+
+        notificationService.notifyUser(
+                wo.getAssignedBy(),
+                "Technician " + tech.getName() + " submitted an overdue explanation for Work Order #" + wo.getId() + ".",
+                "OVERDUE_EXPLANATION",
+                NotificationPriority.HIGH
+        );
+    }
+
     private User getUserByEmail(String email) {
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
@@ -216,9 +287,25 @@ public class TechnicianService {
                 issue.getLatitude(),
                 issue.getLongitude(),
                 issue.getAddress(),
+                issue.getSeverity() != null ? issue.getSeverity().name() : null,
                 issue.getPriority() != null ? issue.getPriority().name() : null,
                 issue.getStatus().name()
         );
+
+        List<IssueResponse.MediaItem> mediaItems = mediaRepository.findByIssueIdOrderByUploadedAtAsc(issue.getId())
+                .stream()
+                .map(m -> new IssueResponse.MediaItem(m.getId(), m.getFileUrl(), m.getMediaType(), m.getUploadedAt()))
+                .toList();
+
+        List<IssueResponse.EventItem> timeline = eventRepository.findByIssueIdOrderByCreatedAtAsc(issue.getId())
+                .stream()
+                .map(e -> new IssueResponse.EventItem(
+                        e.getId(),
+                        e.getOldStatus() != null ? e.getOldStatus().name() : null,
+                        e.getNewStatus().name(),
+                        e.getNote(),
+                        e.getCreatedAt()))
+                .toList();
 
         ResolutionResponse resDto = resolutionRepository.findByWorkOrderId(wo.getId())
                 .map(r -> new ResolutionResponse(
@@ -234,6 +321,8 @@ public class TechnicianService {
                 wo.getStatus().name(),
                 wo.getCreatedAt(),
                 summary,
+                mediaItems,
+                timeline,
                 resDto
         );
     }

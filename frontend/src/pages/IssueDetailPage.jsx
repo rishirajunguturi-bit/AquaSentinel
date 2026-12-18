@@ -8,6 +8,7 @@ import Loader from '../components/ui/Loader.jsx'
 import Alert from '../components/ui/Alert.jsx'
 import Button from '../components/ui/Button.jsx'
 import Input from '../components/ui/Input.jsx'
+import { formatEnum, formatIssueId, formatNotificationMessage } from '../utils/formatters.js'
 
 function ProtectedPhoto({ url }) {
   const [src, setSrc] = useState(null)
@@ -108,16 +109,61 @@ function IssueDetailPage() {
             <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
               <div>
                 <h1 className="h4 fw-bold mb-1">
-                  Issue #{issue.id} — {issue.category}
+                  {formatIssueId(issue.id)} — {formatEnum(issue.category)}
                 </h1>
                 <div className="text-muted small">{issue.address}</div>
+                {issue.landmark && (
+                  <div className="text-muted small">Landmark: {issue.landmark}</div>
+                )}
               </div>
-              <StatusBadge status={issue.status} />
+              <div className="d-flex gap-2 align-items-center">
+                {issue.severity && (
+                  <span className="badge bg-secondary">
+                    Reporter&apos;s severity: {formatEnum(issue.severity)}
+                  </span>
+                )}
+                <StatusBadge status={issue.status} />
+              </div>
             </div>
-            <p className="mb-2">{issue.description}</p>
-            <div className="small text-secondary">
+            <div className="mb-2">
+              <div className="fw-semibold small text-muted">Description:</div>
+              <p className="mb-0">{issue.description}</p>
+            </div>
+            <div className="small text-secondary mb-3">
               Coordinates: {issue.latitude}, {issue.longitude} | Reopen count: {issue.reopenCount}
             </div>
+
+            {issue.status === 'DUPLICATE' ? (
+              <Alert variant="secondary" className="py-2 small mb-3">
+                This report was linked as a duplicate of an existing nearby issue.
+              </Alert>
+            ) : (
+              <div className={`aqs-tracker bg-light rounded mb-3 ${issue.status === 'RESOLVED' ? 'is-resolved' : ''}`}>
+                {[
+                  { key: 'OPEN', label: 'Leak Reported', icon: '💧', stageClass: 'stage-open' },
+                  { key: 'TRIAGED', label: 'Verification', icon: '🔍', stageClass: 'stage-triaged' },
+                  { key: 'ASSIGNED', label: 'Assigned', icon: '🔧', stageClass: 'stage-assigned' },
+                  { key: 'IN_PROGRESS', label: 'Repairing', icon: '🚰', stageClass: 'stage-repairing' },
+                  { key: 'RESOLVED', label: 'Sealed', icon: '✅', stageClass: 'stage-sealed' }
+                ].map((step) => {
+                  const order = ['OPEN', 'TRIAGED', 'ASSIGNED', 'ACCEPTED', 'INSPECTING', 'IN_PROGRESS', 'RESOLVED']
+                  const currentIdx = order.indexOf(issue.status)
+                  const stepIdx = order.indexOf(step.key)
+                  const isDone = currentIdx > stepIdx || (issue.status === 'RESOLVED' && step.key === 'RESOLVED')
+                  const isCurrent = !isDone && currentIdx >= stepIdx && currentIdx !== -1
+                  const activeClass = isDone ? `done ${step.stageClass}` : isCurrent ? `current ${step.stageClass}` : ''
+                  return (
+                    <div
+                      key={step.key}
+                      className={`aqs-tracker-step ${activeClass}`.trim()}
+                    >
+                      <div className="aqs-tracker-dot">{step.icon}</div>
+                      <div className="small fw-medium mt-2">{step.label}</div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
 
             {issue.media?.length > 0 && (
               <div className="mt-3 d-flex gap-2 flex-wrap">
@@ -127,6 +173,19 @@ function IssueDetailPage() {
               </div>
             )}
           </Card>
+
+          {issue.resolution && (
+            <Card className="mb-4">
+              <h2 className="h5 fw-semibold mb-3">Repair Resolution</h2>
+              <p className="mb-1">
+                <strong>Repair Notes:</strong> {issue.resolution.repairNotes}
+              </p>
+              <div className="small text-muted mb-3">
+                Completed: {new Date(issue.resolution.resolvedAt).toLocaleString()}
+              </div>
+              <ProtectedPhoto url={issue.resolution.evidenceUrl} />
+            </Card>
+          )}
 
           <Card className="mb-4">
             <h2 className="h5 fw-semibold mb-3">Status Timeline</h2>
@@ -138,7 +197,7 @@ function IssueDetailPage() {
                   <li key={ev.id} className="list-group-item px-0 d-flex justify-content-between flex-wrap">
                     <div>
                       <StatusBadge status={ev.newStatus} className="me-2" />
-                      <span>{ev.note}</span>
+                      <span>{formatNotificationMessage(ev.note)}</span>
                     </div>
                     <span className="small text-muted">
                       {new Date(ev.createdAt).toLocaleString()}
@@ -156,22 +215,27 @@ function IssueDetailPage() {
                   <h2 className="h5 fw-semibold mb-3">Submit Feedback</h2>
                   {issue.feedback ? (
                     <Alert variant="info" className="mb-0">
-                      Rated <strong>{issue.feedback.rating}/5</strong>: {issue.feedback.comment || 'No comment'}
+                      Rated <strong>{'⭐'.repeat(issue.feedback.rating)}</strong>:{' '}
+                      {issue.feedback.comment || 'No comment'}
                     </Alert>
                   ) : (
                     <form onSubmit={handleFeedback}>
-                      <Input
-                        label="Rating (1-5)"
-                        as="select"
-                        value={rating}
-                        onChange={(e) => setRating(e.target.value)}
-                      >
-                        <option value="5">5 - Excellent</option>
-                        <option value="4">4 - Good</option>
-                        <option value="3">3 - Okay</option>
-                        <option value="2">2 - Poor</option>
-                        <option value="1">1 - Very Poor</option>
-                      </Input>
+                      <div className="mb-3">
+                        <label className="form-label fw-medium d-block">Rating</label>
+                        <div className="d-flex gap-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              className="btn btn-sm border-0 p-1 fs-4"
+                              aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                              onClick={() => setRating(star)}
+                            >
+                              {star <= Number(rating) ? '⭐' : '☆'}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                       <Input
                         label="Comment (optional)"
                         type="text"

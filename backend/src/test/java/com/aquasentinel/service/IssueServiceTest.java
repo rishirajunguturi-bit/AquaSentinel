@@ -1,8 +1,11 @@
 package com.aquasentinel.service;
 
+import com.aquasentinel.dto.CreateIssueRequest;
 import com.aquasentinel.dto.FeedbackRequest;
 import com.aquasentinel.dto.IssueResponse;
 import com.aquasentinel.dto.ReopenRequest;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import com.aquasentinel.entity.*;
 import com.aquasentinel.repository.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +32,8 @@ class IssueServiceTest {
     @Mock private IssueMediaRepository mediaRepository;
     @Mock private IssueEventRepository eventRepository;
     @Mock private FeedbackRepository feedbackRepository;
+    @Mock private WorkOrderRepository workOrderRepository;
+    @Mock private ResolutionRepository resolutionRepository;
     @Mock private UserRepository userRepository;
     @Mock private NotificationRepository notificationRepository;
 
@@ -44,6 +49,8 @@ class IssueServiceTest {
                 mediaRepository,
                 eventRepository,
                 feedbackRepository,
+                workOrderRepository,
+                resolutionRepository,
                 userRepository,
                 fileStorageService,
                 notificationService
@@ -129,5 +136,97 @@ class IssueServiceTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> issueService.reopenIssue(10L, req, "other@test.com"));
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+    }
+
+    @Test
+    void getIssueDetail_ownerReporter_succeeds() {
+        when(userRepository.findByEmail("rep@test.com")).thenReturn(Optional.of(userWithId(1L, "rep@test.com")));
+        when(issueRepository.findById(10L)).thenReturn(Optional.of(resolvedIssue));
+        when(mediaRepository.findByIssueIdOrderByUploadedAtAsc(10L)).thenReturn(List.of());
+        when(eventRepository.findByIssueIdOrderByCreatedAtAsc(10L)).thenReturn(List.of());
+        when(feedbackRepository.findByIssueIdAndCycle(10L, 0)).thenReturn(Optional.empty());
+
+        IssueResponse res = issueService.getIssueDetail(10L, "rep@test.com");
+        assertEquals(1L, res.reporterId());
+    }
+
+    @Test
+    void getIssueDetail_otherReporter_throws403() {
+        when(userRepository.findByEmail("other@test.com")).thenReturn(Optional.of(userWithId(99L, "other@test.com")));
+        when(issueRepository.findById(10L)).thenReturn(Optional.of(resolvedIssue));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> issueService.getIssueDetail(10L, "other@test.com"));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+    }
+
+    @Test
+    void getIssueDetail_coordinator_succeeds() {
+        User coord = userWithId(5L, "coord@test.com");
+        coord.setRole(Role.COORDINATOR);
+        when(userRepository.findByEmail("coord@test.com")).thenReturn(Optional.of(coord));
+        when(issueRepository.findById(10L)).thenReturn(Optional.of(resolvedIssue));
+        when(mediaRepository.findByIssueIdOrderByUploadedAtAsc(10L)).thenReturn(List.of());
+        when(eventRepository.findByIssueIdOrderByCreatedAtAsc(10L)).thenReturn(List.of());
+        when(feedbackRepository.findByIssueIdAndCycle(10L, 0)).thenReturn(Optional.empty());
+
+        IssueResponse res = issueService.getIssueDetail(10L, "coord@test.com");
+        assertEquals(1L, res.reporterId());
+    }
+
+    @Test
+    void getIssueDetail_unassignedTechnician_throws403() {
+        User tech = userWithId(7L, "tech@test.com");
+        tech.setRole(Role.TECHNICIAN);
+        when(userRepository.findByEmail("tech@test.com")).thenReturn(Optional.of(tech));
+        when(issueRepository.findById(10L)).thenReturn(Optional.of(resolvedIssue));
+        when(workOrderRepository.existsByIssueIdAndTechnicianId(null, 7L)).thenReturn(false);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> issueService.getIssueDetail(10L, "tech@test.com"));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+    }
+
+    @Test
+    void createIssue_missingSeverity_failsValidation() {
+        Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+        CreateIssueRequest req = new CreateIssueRequest();
+        req.setCategory(IssueCategory.PIPE_BURST);
+        req.setDescription("Leak");
+        req.setLatitude(new BigDecimal("12.97"));
+        req.setLongitude(new BigDecimal("77.59"));
+        req.setAddress("Main St");
+        req.setObservedAt(Instant.now().minusSeconds(60));
+        req.setSeverity(null);
+
+        var violations = validator.validate(req);
+        assertFalse(violations.isEmpty());
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("severity")));
+    }
+
+    @Test
+    void createIssue_validSeverity_succeeds() {
+        when(userRepository.findByEmail("rep@test.com")).thenReturn(Optional.of(userWithId(1L, "rep@test.com")));
+        when(issueRepository.save(any(WaterIssue.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        CreateIssueRequest req = new CreateIssueRequest();
+        req.setCategory(IssueCategory.PIPE_BURST);
+        req.setDescription("Leak");
+        req.setLatitude(new BigDecimal("12.97"));
+        req.setLongitude(new BigDecimal("77.59"));
+        req.setAddress("Main St");
+        req.setObservedAt(Instant.now().minusSeconds(60));
+        req.setSeverity(Priority.HIGH);
+
+        IssueResponse res = issueService.createIssue(req, "rep@test.com");
+        assertEquals("HIGH", res.severity());
+    }
+
+    @Test
+    void priorityConverter_normalizesMixedCaseAndUnknownValues() {
+        PriorityConverter converter = new PriorityConverter();
+        assertEquals(Priority.HIGH, converter.convertToEntityAttribute("High"));
+        assertEquals(Priority.MEDIUM, converter.convertToEntityAttribute("unexpected_value"));
+        assertNull(converter.convertToEntityAttribute(null));
     }
 }

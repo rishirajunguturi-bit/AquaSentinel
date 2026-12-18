@@ -23,6 +23,7 @@
 | `POST` | `/api/auth/login` | User login (returns JWT) |
 | `GET` | `/api/issues/mine` | Reporter's own submitted issues |
 | `GET` | `/api/issues/{id}` | Issue details with timeline |
+| `GET` | `/api/issues/{id}/duplicate-candidates` | Nearby same-category duplicate candidates (Coordinator) |
 | `POST` | `/api/issues/{id}/media` | Upload media for an issue |
 | `POST` | `/api/issues/{id}/reopen` | Reporter reopens own resolved issue |
 | `GET` | `/api/work-orders/mine` | Technician's assigned work orders |

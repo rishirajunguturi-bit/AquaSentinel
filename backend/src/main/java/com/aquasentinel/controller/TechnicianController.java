@@ -1,8 +1,10 @@
 package com.aquasentinel.controller;
 
+import com.aquasentinel.dto.OverdueExplanationRequest;
 import com.aquasentinel.dto.ResolutionResponse;
 import com.aquasentinel.dto.UpdateWorkOrderStatusRequest;
 import com.aquasentinel.dto.WorkOrderDetailResponse;
+import com.aquasentinel.entity.IssueStatus;
 import com.aquasentinel.service.TechnicianService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -31,11 +33,12 @@ public class TechnicianController {
     @GetMapping("/mine")
     @PreAuthorize("hasRole('TECHNICIAN')")
     public ResponseEntity<Page<WorkOrderDetailResponse>> getMyWorkOrders(
+            @RequestParam(required = false) IssueStatus status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             Authentication authentication) {
         PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
-        return ResponseEntity.ok(technicianService.getMyWorkOrders(authentication.getName(), pageable));
+        return ResponseEntity.ok(technicianService.getMyWorkOrders(authentication.getName(), status, pageable));
     }
 
     @GetMapping("/{id}")
@@ -53,6 +56,16 @@ public class TechnicianController {
             @Valid @RequestBody UpdateWorkOrderStatusRequest request,
             Authentication authentication) {
         return ResponseEntity.ok(technicianService.updateStatus(id, request, authentication.getName()));
+    }
+
+    @PostMapping(value = "/{id}/before-photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('TECHNICIAN')")
+    public ResponseEntity<com.aquasentinel.dto.IssueResponse.MediaItem> uploadBeforePhoto(
+            @PathVariable Long id,
+            @RequestParam("file") MultipartFile file,
+            Authentication authentication) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(technicianService.uploadBeforePhoto(id, file, authentication.getName()));
     }
 
     @PostMapping(value = "/{id}/resolution", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -76,5 +89,15 @@ public class TechnicianController {
         byte[] bytes = technicianService.getEvidenceBytes(id, filename, authentication.getName());
         MediaType type = filename.endsWith(".png") ? MediaType.IMAGE_PNG : MediaType.IMAGE_JPEG;
         return ResponseEntity.ok().contentType(type).body(bytes);
+    }
+
+    @PostMapping("/{id}/overdue-explanation")
+    @PreAuthorize("hasRole('TECHNICIAN')")
+    public ResponseEntity<Void> submitOverdueExplanation(
+            @PathVariable Long id,
+            @Valid @RequestBody OverdueExplanationRequest request,
+            Authentication authentication) {
+        technicianService.submitOverdueExplanation(id, request.getExplanation(), authentication.getName());
+        return ResponseEntity.ok().build();
     }
 }

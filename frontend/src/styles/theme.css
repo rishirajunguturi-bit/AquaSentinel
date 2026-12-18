@@ -1,31 +1,90 @@
 :root {
+  --aqua-navy: #0b2545;
+  --aqua-navy-light: #13315c;
   --aqua-primary: #0b4f6c;
   --aqua-primary-hover: #083b52;
   --aqua-teal: #0d9488;
-  --aqua-teal-soft: #e6f6f4;
-  --aqua-bg: #f4f8fb;
+  --aqua-blue: #1d4ed8;
+  --aqua-bg: #f1f5f9;
   --aqua-surface: #ffffff;
-  --aqua-border: #dbe7ef;
-  --aqua-text: #163242;
-  --aqua-muted: #5a7484;
+  --aqua-border: #e2e8f0;
+  --aqua-text: #0f172a;
+  --aqua-muted: #64748b;
+  --aqua-radius: 0.875rem;
+  --aqua-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
 }
 
 body {
   background-color: var(--aqua-bg);
   color: var(--aqua-text);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
 }
 
 .aqua-navbar {
-  background-color: var(--aqua-primary);
+  background: var(--aqua-navy);
   border-bottom: 3px solid var(--aqua-teal);
+}
+
+.aqua-hero {
+  background: linear-gradient(135deg, var(--aqua-navy) 0%, var(--aqua-primary) 100%);
+  color: #ffffff;
+  border-radius: var(--aqua-radius);
+}
+
+.aqua-sidebar {
+  background-color: var(--aqua-navy);
+  color: #ffffff;
+  overflow: hidden;
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.35s cubic-bezier(0.22, 1, 0.36, 1), padding 0.35s ease;
+}
+
+@media (min-width: 768px) {
+  .aqua-sidebar {
+    width: 250px;
+    min-width: 250px;
+    height: 100vh;
+    position: sticky;
+    top: 0;
+  }
+  .aqua-sidebar.is-collapsed {
+    width: 56px;
+    min-width: 56px;
+  }
+}
+
+.aqua-sidebar .nav-link {
+  color: rgba(255, 255, 255, 0.78);
+  border-radius: 0.5rem;
+  padding: 0.55rem 0.85rem;
+  font-weight: 500;
+}
+
+.aqua-sidebar .nav-link:hover,
+.aqua-sidebar .nav-link.active {
+  background-color: var(--aqua-navy-light);
+  color: #ffffff;
 }
 
 .aqua-card {
   background-color: var(--aqua-surface);
   border: 1px solid var(--aqua-border);
-  border-radius: 0.75rem;
-  box-shadow: 0 4px 16px rgba(11, 79, 108, 0.06);
+  border-radius: var(--aqua-radius);
+  box-shadow: var(--aqua-shadow);
+}
+
+.aqs-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--aqua-muted);
+}
+
+.aqs-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .btn-aqua {
@@ -33,10 +92,11 @@ body {
   border-color: var(--aqua-primary);
   color: #ffffff;
   font-weight: 500;
+  border-radius: 0.5rem;
 }
 
 .btn-aqua:hover,
-.btn-aqua:focus {
+.btn-aqua:focus-visible {
   background-color: var(--aqua-primary-hover);
   border-color: var(--aqua-primary-hover);
   color: #ffffff;
@@ -46,12 +106,18 @@ body {
   border-color: var(--aqua-primary);
   color: var(--aqua-primary);
   font-weight: 500;
+  border-radius: 0.5rem;
 }
 
 .btn-aqua-outline:hover,
-.btn-aqua-outline:focus {
+.btn-aqua-outline:focus-visible {
   background-color: var(--aqua-primary);
   color: #ffffff;
+}
+
+.aqua-input {
+  border-radius: 0.5rem;
+  border-color: var(--aqua-border);
 }
 
 .aqua-input:focus {
@@ -62,5 +128,123 @@ body {
 .aqua-empty-state {
   background-color: var(--aqua-bg);
   border: 1px dashed var(--aqua-border);
-  border-radius: 0.75rem;
+  border-radius: var(--aqua-radius);
+}
+
+.table thead th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--aqua-muted);
+  border-bottom-color: var(--aqua-border);
+}
+
+@keyframes aquaPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.aqua-page-enter {
+  animation: aquaPageEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.aqua-card,
+.btn,
+.nav-link {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}
+
+.aqua-card:hover {
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+}
+
+.aqs-tracker {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  position: relative;
+  padding: 0.75rem 0.5rem;
+}
+
+.aqs-tracker-step {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  text-align: center;
+}
+
+@keyframes pipeWaterFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.aqs-tracker-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  width: 100%;
+  height: 10px;
+  background-color: #cbd5e1;
+  border-top: 1px solid #94a3b8;
+  border-bottom: 1px solid #94a3b8;
+  z-index: 0;
+}
+
+.aqs-tracker-step.done:not(:last-child)::after {
+  background-image: linear-gradient(90deg, #0d9488, #38bdf8, #0d9488);
+  background-size: 200% 100%;
+  border-color: #0b4f6c;
+  animation: pipeWaterFlow 2s linear infinite;
+}
+
+.aqs-tracker-dot {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.45rem;
+  font-weight: 700;
+  z-index: 1;
+  background-color: #e2e8f0;
+  color: #475569;
+  border: 3px solid #94a3b8;
+}
+
+.aqs-tracker.is-resolved .aqs-tracker-step.done:not(:last-child)::after {
+  background-image: none;
+  background-color: #198754;
+  border-color: #146c43;
+  animation: none;
+}
+
+.aqs-tracker-step.stage-open .aqs-tracker-dot { background-color: #dc2626; border-color: #b91c1c; color: #fff; }
+.aqs-tracker-step.stage-triaged .aqs-tracker-dot { background-color: #d97706; border-color: #b45309; color: #fff; }
+.aqs-tracker-step.stage-assigned .aqs-tracker-dot { background-color: #2563eb; border-color: #1d4ed8; color: #fff; }
+.aqs-tracker-step.stage-repairing .aqs-tracker-dot { background-color: #0d9488; border-color: #0f766e; color: #fff; }
+.aqs-tracker-step.stage-sealed .aqs-tracker-dot { background-color: #198754; border-color: #146c43; color: #fff; }
+
+.aqs-tracker-step.done .aqs-tracker-dot {
+  color: #ffffff;
+}
+
+.aqs-tracker-step.current .aqs-tracker-dot {
+  background-color: #0d9488;
+  border-color: #0b4f6c;
+  color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.22);
 }
