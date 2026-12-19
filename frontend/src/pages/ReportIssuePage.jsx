@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { APIProvider } from '@vis.gl/react-google-maps'
 import axiosClient from '../api/axiosClient.js'
 import PageContainer from '../components/layout/PageContainer.jsx'
 import Card from '../components/ui/Card.jsx'
@@ -146,12 +145,12 @@ function ReportIssuePage() {
     }
   }
 
-  const googleReady = !mapFailed && Boolean(mapsKey)
+  const googleReady = true
 
   return (
     <PageContainer
       title="Report Water Leakage"
-      subtitle="Search an address in India, use your current location, or pin the leak on Google Maps"
+      subtitle="Search an address in India, use your current location, or pin the leak on the map"
     >
       <div className="row">
         <div className="col-12 col-xl-10">
@@ -184,11 +183,7 @@ function ReportIssuePage() {
               </div>
 
               {googleReady ? (
-                <APIProvider
-                  apiKey={mapsKey}
-                  libraries={['places', 'geocoding']}
-                  onError={() => setMapFailed(true)}
-                >
+                <>
                   <PlacesSearchInner
                     id="address-search"
                     label="Address (search or autofill with current location)"
@@ -250,7 +245,7 @@ function ReportIssuePage() {
                       }}
                     />
                   </div>
-                </APIProvider>
+                </>
               ) : (
                 <>
                   <Input

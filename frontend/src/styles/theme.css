@@ -72,6 +72,7 @@ body {
   .aqs-shell {
     flex-direction: row;
   }
+
   .aqs-sidebar {
     width: 248px;
     min-width: 248px;
@@ -468,19 +469,50 @@ body {
   align-items: center;
   color: #FFFFFF;
   background:
-    radial-gradient(650px circle at 12% 18%, rgba(16, 185, 129, 0.16), transparent 60%),
-    radial-gradient(720px circle at 88% 72%, rgba(20, 184, 166, 0.22), transparent 65%),
-    linear-gradient(125deg, #0b4a56 0%, #083b5c 50%, #044a75 100%);
+    radial-gradient(circle at 82% 28%, rgba(16, 185, 129, 0.16), transparent 34%),
+    radial-gradient(circle at 12% 18%, rgba(20, 184, 166, 0.22), transparent 40%),
+    linear-gradient(125deg, #0b4a56 0%, #083b5c 48%, #044a75 100%);
 }
 
 .aqs-hero-grid-overlay {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 40px 40px;
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: linear-gradient(to left, rgba(0, 0, 0, 0.7), transparent 65%);
+  -webkit-mask-image: linear-gradient(to left, rgba(0, 0, 0, 0.7), transparent 65%);
   pointer-events: none;
+}
+
+.aqs-hero-radar {
+  position: absolute;
+  right: 3rem;
+  top: 3.5rem;
+  width: 14rem;
+  height: 14rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(94, 234, 212, 0.15);
+  pointer-events: none;
+}
+
+.aqs-hero-radar-inner {
+  position: absolute;
+  inset: 2rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(94, 234, 212, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aqs-hero-radar-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 9999px;
+  background: rgba(52, 211, 153, 0.8);
+  box-shadow: 0 0 20px rgba(52, 211, 153, 0.9);
 }
 
 .aqs-hero-live-pill {
@@ -505,17 +537,16 @@ body {
 }
 
 .aqs-hero-stat {
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-top: 2px solid rgba(16, 185, 129, 0.7);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 12px;
   padding: 0.85rem 1.15rem;
   backdrop-filter: blur(8px);
 }
 
 .aqs-hero-cta-primary {
-  background-color: var(--aqs-primary);
-  border-color: var(--aqs-primary);
+  background-color: #0a76b0;
+  border-color: #0a76b0;
   color: #FFFFFF;
   font-weight: 600;
   border-radius: 10px;
@@ -524,8 +555,8 @@ body {
 }
 
 .aqs-hero-cta-primary:hover {
-  background-color: var(--aqs-primary-hover);
-  border-color: var(--aqs-primary-hover);
+  background-color: #086291;
+  border-color: #086291;
   color: #FFFFFF;
 }
 
@@ -544,16 +575,25 @@ body {
 }
 
 .aqs-hero-portrait {
-  max-height: 440px;
+  max-height: 760px;
   width: 100%;
   object-fit: contain;
-  mask-image: radial-gradient(ellipse 84% 88% at 50% 48%, #000 58%, transparent 98%);
-  -webkit-mask-image: radial-gradient(ellipse 84% 88% at 50% 48%, #000 58%, transparent 98%);
+  user-select: none;
+  transform: scale(1.22);
+  transform-origin: bottom center;
+  filter: drop-shadow(0 20px 35px rgba(0, 0, 0, 0.35));
+  mask-image: linear-gradient(to top, transparent 0%, black 12%, black 100%);
+  -webkit-mask-image: linear-gradient(to top, transparent 0%, black 12%, black 100%);
 }
 
 @keyframes aqsWaveSlide {
-  0% { transform: translateX(0); }
-  100% { transform: translateX(-50%); }
+  0% {
+    transform: translateX(0);
+  }
+
+  100% {
+    transform: translateX(-50%);
+  }
 }
 
 .aqs-hero-waves {
@@ -580,10 +620,23 @@ body {
 }
 
 @keyframes aqsFloatUp {
-  0% { transform: translateY(0); opacity: 0; }
-  20% { opacity: 0.45; }
-  80% { opacity: 0.3; }
-  100% { transform: translateY(-90px); opacity: 0; }
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+
+  20% {
+    opacity: 0.45;
+  }
+
+  80% {
+    opacity: 0.3;
+  }
+
+  100% {
+    transform: translateY(-90px);
+    opacity: 0;
+  }
 }
 
 .aqs-hero-droplet {
@@ -598,8 +651,15 @@ body {
 
 /* Route & View Transitions */
 @keyframes aquaPageEnter {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .aqua-page-enter {
@@ -607,13 +667,27 @@ body {
 }
 
 @keyframes aqsViewFadeOut {
-  from { opacity: 1; transform: scale(1); }
-  to { opacity: 0; transform: scale(0.99); }
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.99);
+  }
 }
 
 @keyframes aqsViewFadeIn {
-  from { opacity: 0; transform: translateY(10px) scale(0.995); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.995);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 ::view-transition-old(root) {
@@ -643,8 +717,13 @@ body {
 }
 
 @keyframes pipeWaterFlow {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
+  0% {
+    background-position: 0% 50%;
+  }
+
+  100% {
+    background-position: 200% 50%;
+  }
 }
 
 .aqs-tracker-step:not(:last-child)::after {
@@ -686,14 +765,17 @@ body {
   background-image: linear-gradient(90deg, #dc2626, #f87171, #dc2626);
   border-color: #b91c1c;
 }
+
 .aqs-tracker-step.done.stage-triaged:not(:last-child)::after {
   background-image: linear-gradient(90deg, #d97706, #fbbf24, #d97706);
   border-color: #b45309;
 }
+
 .aqs-tracker-step.done.stage-assigned:not(:last-child)::after {
   background-image: linear-gradient(90deg, #2563eb, #60a5fa, #2563eb);
   border-color: #1d4ed8;
 }
+
 .aqs-tracker-step.done.stage-repairing:not(:last-child)::after {
   background-image: linear-gradient(90deg, #0d9488, #2dd4bf, #0d9488);
   border-color: #0f766e;
@@ -706,13 +788,39 @@ body {
   animation: none;
 }
 
-.aqs-tracker-step.stage-open .aqs-tracker-dot { background-color: #dc2626; border-color: #b91c1c; color: #fff; }
-.aqs-tracker-step.stage-triaged .aqs-tracker-dot { background-color: #d97706; border-color: #b45309; color: #fff; }
-.aqs-tracker-step.stage-assigned .aqs-tracker-dot { background-color: #2563eb; border-color: #1d4ed8; color: #fff; }
-.aqs-tracker-step.stage-repairing .aqs-tracker-dot { background-color: #0d9488; border-color: #0f766e; color: #fff; }
-.aqs-tracker-step.stage-sealed .aqs-tracker-dot { background-color: #198754; border-color: #146c43; color: #fff; }
+.aqs-tracker-step.stage-open .aqs-tracker-dot {
+  background-color: #dc2626;
+  border-color: #b91c1c;
+  color: #fff;
+}
 
-.aqs-tracker-step.done .aqs-tracker-dot { color: #ffffff; }
+.aqs-tracker-step.stage-triaged .aqs-tracker-dot {
+  background-color: #d97706;
+  border-color: #b45309;
+  color: #fff;
+}
+
+.aqs-tracker-step.stage-assigned .aqs-tracker-dot {
+  background-color: #2563eb;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+
+.aqs-tracker-step.stage-repairing .aqs-tracker-dot {
+  background-color: #0d9488;
+  border-color: #0f766e;
+  color: #fff;
+}
+
+.aqs-tracker-step.stage-sealed .aqs-tracker-dot {
+  background-color: #198754;
+  border-color: #146c43;
+  color: #fff;
+}
+
+.aqs-tracker-step.done .aqs-tracker-dot {
+  color: #ffffff;
+}
 
 .aqs-tracker-step.current .aqs-tracker-dot {
   background-color: #0875A5;
@@ -853,6 +961,7 @@ body {
     opacity: 0;
     transform: translateY(14px) scale(0.985);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -1159,6 +1268,7 @@ body {
     opacity: 0;
     transform: translateY(-4px) scale(0.99);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);

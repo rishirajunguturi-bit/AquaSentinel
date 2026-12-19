@@ -35,14 +35,17 @@ function Navbar() {
           </div>
         </Link>
 
-        <nav className="d-flex align-items-center gap-3">
+        <nav className="d-flex align-items-center gap-2 gap-sm-3">
           {!user ? (
             <>
-              <SmoothLink className="nav-link fw-medium text-aqs-secondary px-1" to="/login">
-                Sign In
+              <SmoothLink className="nav-link fw-semibold text-aqs-secondary px-2 py-1" to="/login">
+                Login
               </SmoothLink>
-              <SmoothLink className="btn btn-aqs-primary btn-sm" to="/register">
-                Create Account
+              <SmoothLink className="nav-link fw-semibold text-aqs-secondary px-2 py-1" to="/register">
+                Register
+              </SmoothLink>
+              <SmoothLink className="btn btn-aqs-primary btn-sm px-3 py-2" to="/coordinator">
+                Coordinator Console
               </SmoothLink>
             </>
           ) : (

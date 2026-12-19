@@ -1,42 +1,56 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { APIProvider, InfoWindow, Map, Marker, useMap, useMapsLibrary } from '@vis.gl/react-google-maps'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
+import markerIcon from 'leaflet/dist/images/marker-icon.png'
+import markerShadow from 'leaflet/dist/images/marker-shadow.png'
 import axiosClient from '../../api/axiosClient.js'
-import { useGoogleMapsKey } from '../../hooks/useGoogleMapsKey.js'
 import { formatEnum, formatIssueId } from '../../utils/formatters.js'
 
+delete L.Icon.Default.prototype._getIconUrl
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: markerIcon2x,
+  iconUrl: markerIcon,
+  shadowUrl: markerShadow
+})
+
+const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+
+function addOsmTiles(map) {
+  L.tileLayer(OSM_TILE_URL, {
+    attribution: OSM_ATTRIBUTION,
+    maxZoom: 19
+  }).addTo(map)
+}
+
 export async function reverseGeocodeLocation(lat, lng) {
-  if (window.google?.maps?.importLibrary) {
-    try {
-      const { Geocoder } = await window.google.maps.importLibrary('geocoding')
-      const geocoder = new Geocoder()
-      const response = await geocoder.geocode({ location: { lat, lng } })
-      const results = response?.results || []
-      if (results.length > 0) {
-        const comp = results[0].address_components?.find((c) =>
-          c.types?.some(
-            (t) =>
-              t === 'point_of_interest' ||
-              t === 'sublocality_level_1' ||
-              t === 'sublocality' ||
-              t === 'neighborhood'
-          )
-        )
-        return {
-          address: results[0].formatted_address || '',
-          landmark: comp?.long_name || ''
-        }
+  try {
+    const res = await axiosClient.get('/api/geo/reverse', { params: { lat, lng } })
+    if (res.data?.address) {
+      return {
+        address: res.data.address,
+        landmark: res.data?.landmark || ''
       }
-    } catch {
-      // Fall back to backend reverse adapter below
     }
+  } catch {
+    // Fall back to OpenStreetMap Nominatim below
   }
 
   try {
-    const res = await axiosClient.get('/api/geo/reverse', { params: { lat, lng } })
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+      lat
+    )}&lon=${encodeURIComponent(lng)}&addressdetails=1`
+    const resp = await fetch(url, { headers: { Accept: 'application/json' } })
+    if (!resp.ok) return null
+    const data = await resp.json()
+    const addr = data?.address || {}
+    const landmark =
+      addr.amenity || addr.suburb || addr.neighbourhood || addr.village || addr.town || ''
     return {
-      address: res.data?.address || '',
-      landmark: res.data?.landmark || ''
+      address: data?.display_name || '',
+      landmark
     }
   } catch {
     return null
@@ -52,66 +66,63 @@ function PlacesSearchInner({
   onPlaceSelect,
   required = true
 }) {
-  const places = useMapsLibrary('places')
   const [suggestions, setSuggestions] = useState([])
-  const [placesUnavailable, setPlacesUnavailable] = useState(false)
+  const [searchUnavailable, setSearchUnavailable] = useState(false)
   const [showDropdown, setShowDropdown] = useState(false)
   const shouldSearchRef = useRef(false)
 
   useEffect(() => {
     if (!shouldSearchRef.current) return
     const trimmed = (address || '').trim()
-    if (!places?.AutocompleteSuggestion || trimmed.length < 2) {
+    if (trimmed.length < 3) {
       setSuggestions([])
       return
     }
     let cancelled = false
+    const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const { suggestions: results } =
-          await places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-            input: trimmed,
-            includedRegionCodes: ['in']
-          })
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&addressdetails=1&limit=5&q=${encodeURIComponent(
+          trimmed
+        )}`
+        const resp = await fetch(url, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' }
+        })
+        if (!resp.ok) throw new Error('Search failed')
+        const results = await resp.json()
         if (!cancelled) {
-          setSuggestions(results || [])
-          setPlacesUnavailable(false)
+          setSuggestions(Array.isArray(results) ? results : [])
+          setSearchUnavailable(false)
           setShowDropdown(true)
         }
-      } catch {
-        if (!cancelled) {
+      } catch (err) {
+        if (!cancelled && err.name !== 'AbortError') {
           setSuggestions([])
-          setPlacesUnavailable(true)
+          setSearchUnavailable(true)
         }
       }
-    }, 300)
+    }, 350)
 
     return () => {
       cancelled = true
+      controller.abort()
       clearTimeout(timer)
     }
-  }, [address, places])
+  }, [address])
 
-  async function handleSelect(suggestion) {
+  function handleSelect(item) {
     shouldSearchRef.current = false
     setSuggestions([])
     setShowDropdown(false)
-    try {
-      const place = suggestion.placePrediction.toPlace()
-      await place.fetchFields({ fields: ['displayName', 'formattedAddress', 'location'] })
-      const formatted = place.formattedAddress || place.displayName || address
-      if (place.location) {
-        onPlaceSelect?.(
-          formatted,
-          place.location.lat(),
-          place.location.lng(),
-          place.displayName || ''
-        )
-      } else {
-        onAddressChange(formatted)
-      }
-    } catch {
-      setPlacesUnavailable(true)
+    const lat = Number(item.lat)
+    const lng = Number(item.lon)
+    const formatted = item.display_name || address
+    const landmark = item.name || item.address?.suburb || item.address?.neighbourhood || ''
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      onPlaceSelect?.(formatted, lat, lng, landmark)
+    } else {
+      onAddressChange(formatted)
     }
   }
 
@@ -135,16 +146,16 @@ function PlacesSearchInner({
         autoComplete="off"
         required={required}
       />
-      {placesUnavailable && (
+      {searchUnavailable && (
         <div className="form-text text-warning">
           Address suggestions unavailable; please type the address manually.
         </div>
       )}
       {showDropdown && suggestions.length > 0 && (
         <div className="list-group position-absolute w-100 shadow-sm" style={{ zIndex: 1050 }}>
-          {suggestions.map((s, idx) => (
+          {suggestions.map((s) => (
             <button
-              key={s.placePrediction?.placeId || idx}
+              key={s.place_id}
               type="button"
               className="list-group-item list-group-item-action small text-start"
               onMouseDown={(e) => {
@@ -152,7 +163,7 @@ function PlacesSearchInner({
                 handleSelect(s)
               }}
             >
-              {s.placePrediction?.text?.text}
+              {s.display_name}
             </button>
           ))}
         </div>
@@ -162,89 +173,7 @@ function PlacesSearchInner({
 }
 
 export function GooglePlacesAddressField(props) {
-  const mapsKey = useGoogleMapsKey()
-  const [authFailed, setAuthFailed] = useState(false)
-
-  useEffect(() => {
-    const prev = window.gm_authFailure
-    window.gm_authFailure = () => {
-      setAuthFailed(true)
-      if (typeof prev === 'function') prev()
-    }
-    return () => {
-      window.gm_authFailure = prev
-    }
-  }, [])
-
-  if (!mapsKey || authFailed) {
-    return (
-      <div className="mb-3">
-        <label htmlFor={props.id || 'address-search'} className="form-label fw-medium">
-          {props.label || 'Address'}
-        </label>
-        <input
-          id={props.id || 'address-search'}
-          type="text"
-          className="form-control aqua-input"
-          placeholder={props.placeholder || 'Enter area or street address'}
-          value={props.address}
-          onChange={(e) => props.onAddressChange(e.target.value)}
-          required={props.required !== false}
-        />
-      </div>
-    )
-  }
-
-  return (
-    <APIProvider apiKey={mapsKey} libraries={['places', 'geocoding']} onError={() => setAuthFailed(true)}>
-      <PlacesSearchInner {...props} />
-    </APIProvider>
-  )
-}
-
-function MapController({ center, zoom, accuracy }) {
-  const map = useMap()
-  const circleRef = useRef(null)
-
-  useEffect(() => {
-    if (!map || !center) return
-    map.panTo(center)
-    if (zoom) {
-      map.setZoom(zoom)
-    }
-  }, [map, center?.lat, center?.lng, zoom])
-
-  useEffect(() => {
-    if (!map || !window.google?.maps) return
-
-    if (circleRef.current) {
-      circleRef.current.setMap(null)
-      circleRef.current = null
-    }
-
-    if (accuracy && center) {
-      circleRef.current = new window.google.maps.Circle({
-        map,
-        center,
-        radius: accuracy,
-        strokeColor: '#0875A5',
-        strokeOpacity: 0.7,
-        strokeWeight: 1.5,
-        fillColor: '#0875A5',
-        fillOpacity: 0.15,
-        clickable: false
-      })
-    }
-
-    return () => {
-      if (circleRef.current) {
-        circleRef.current.setMap(null)
-        circleRef.current = null
-      }
-    }
-  }, [map, center?.lat, center?.lng, accuracy])
-
-  return null
+  return <PlacesSearchInner {...props} />
 }
 
 export function GoogleInteractiveLocationMap({
@@ -255,6 +184,13 @@ export function GoogleInteractiveLocationMap({
   height = '280px',
   onPositionChange
 }) {
+  const containerRef = useRef(null)
+  const mapRef = useRef(null)
+  const markerRef = useRef(null)
+  const circleRef = useRef(null)
+  const onPositionChangeRef = useRef(onPositionChange)
+  onPositionChangeRef.current = onPositionChange
+
   const center = useMemo(() => {
     const lat = Number(latitude)
     const lng = Number(longitude)
@@ -264,88 +200,111 @@ export function GoogleInteractiveLocationMap({
     return { lat, lng }
   }, [latitude, longitude])
 
+  useEffect(() => {
+    if (!containerRef.current) return
+
+    const map = L.map(containerRef.current).setView([center.lat, center.lng], zoom)
+    addOsmTiles(map)
+
+    const marker = L.marker([center.lat, center.lng], { draggable: true }).addTo(map)
+    marker.on('dragend', () => {
+      const pos = marker.getLatLng()
+      onPositionChangeRef.current?.(pos.lat, pos.lng)
+    })
+
+    map.on('click', (ev) => {
+      if (ev?.latlng) {
+        onPositionChangeRef.current?.(ev.latlng.lat, ev.latlng.lng)
+      }
+    })
+
+    mapRef.current = map
+    markerRef.current = marker
+
+    return () => {
+      if (circleRef.current) {
+        circleRef.current.remove()
+        circleRef.current = null
+      }
+      map.remove()
+      mapRef.current = null
+      markerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+
+    map.setView([center.lat, center.lng], zoom || map.getZoom())
+    if (markerRef.current) {
+      markerRef.current.setLatLng([center.lat, center.lng])
+    }
+
+    if (circleRef.current) {
+      circleRef.current.remove()
+      circleRef.current = null
+    }
+    if (accuracy) {
+      circleRef.current = L.circle([center.lat, center.lng], {
+        radius: accuracy,
+        color: '#0875A5',
+        opacity: 0.7,
+        weight: 1.5,
+        fillColor: '#0875A5',
+        fillOpacity: 0.15
+      }).addTo(map)
+    }
+  }, [center.lat, center.lng, zoom, accuracy])
+
   return (
-    <div style={{ height, borderRadius: '0.5rem', overflow: 'hidden' }} className="border">
-      <Map
-        defaultCenter={center}
-        defaultZoom={zoom}
-        onClick={(ev) => {
-          if (ev.detail?.latLng) {
-            onPositionChange?.(ev.detail.latLng.lat, ev.detail.latLng.lng)
-          }
-        }}
-      >
-        <MapController center={center} zoom={zoom} accuracy={accuracy} />
-        <Marker
-          position={center}
-          draggable
-          onDragEnd={(ev) => {
-            if (ev.latLng) {
-              onPositionChange?.(ev.latLng.lat(), ev.latLng.lng())
-            }
-          }}
-        />
-      </Map>
-    </div>
+    <div
+      ref={containerRef}
+      style={{ height, borderRadius: '0.5rem', overflow: 'hidden' }}
+      className="border"
+    />
   )
 }
 
 export function GoogleReadOnlyIssueMap({ latitude, longitude, zoom = 15, height = '240px' }) {
-  const mapsKey = useGoogleMapsKey()
-  const [mapFailed, setMapFailed] = useState(false)
+  const containerRef = useRef(null)
 
-  useEffect(() => {
-    const prev = window.gm_authFailure
-    window.gm_authFailure = () => {
-      setMapFailed(true)
-      if (typeof prev === 'function') prev()
-    }
-    return () => {
-      window.gm_authFailure = prev
-    }
-  }, [])
-
-  if (latitude === null || latitude === undefined || longitude === null || longitude === undefined) {
-    return null
-  }
   const lat = Number(latitude)
   const lng = Number(longitude)
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+  const valid =
+    latitude !== null &&
+    latitude !== undefined &&
+    longitude !== null &&
+    longitude !== undefined &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng)
 
-  if (!mapsKey || mapFailed) {
-    return (
-      <div className="p-3 rounded border bg-light small text-aqs-secondary">
-        Map pin: {lat}, {lng} (configure a valid Google Maps key in backend application.properties)
-      </div>
-    )
-  }
+  useEffect(() => {
+    if (!valid || !containerRef.current) return
+
+    const map = L.map(containerRef.current).setView([lat, lng], zoom)
+    addOsmTiles(map)
+    L.marker([lat, lng]).addTo(map)
+
+    return () => {
+      map.remove()
+    }
+  }, [valid, lat, lng, zoom])
+
+  if (!valid) return null
 
   return (
-    <div style={{ height, borderRadius: '0.5rem', overflow: 'hidden' }} className="border">
-      <APIProvider apiKey={mapsKey} onError={() => setMapFailed(true)}>
-        <Map defaultCenter={{ lat, lng }} defaultZoom={zoom}>
-          <Marker position={{ lat, lng }} />
-        </Map>
-      </APIProvider>
-    </div>
+    <div
+      ref={containerRef}
+      style={{ height, borderRadius: '0.5rem', overflow: 'hidden' }}
+      className="border"
+    />
   )
 }
 
 export function GoogleMultiIssueMap({ issues = [], height = '340px' }) {
-  const mapsKey = useGoogleMapsKey()
-  const [mapFailed, setMapFailed] = useState(false)
+  const containerRef = useRef(null)
   const [selected, setSelected] = useState(null)
-
-  useEffect(() => {
-    const prev = window.gm_authFailure
-    window.gm_authFailure = () => {
-      setMapFailed(true)
-      if (typeof prev === 'function') prev()
-    }
-    return () => {
-      window.gm_authFailure = prev
-    }
-  }, [])
 
   const mappable = useMemo(
     () =>
@@ -366,46 +325,68 @@ export function GoogleMultiIssueMap({ issues = [], height = '340px' }) {
       ? { lat: Number(mappable[0].latitude), lng: Number(mappable[0].longitude) }
       : { lat: 16.4896, lng: 80.6932 }
 
-  if (!mapsKey || mapFailed) {
-    return (
-      <div className="p-4 rounded border bg-light small text-aqs-secondary">
-        Google Map unavailable ({mappable.length} pins recorded). Set your Google Maps API key in backend application.properties.
-      </div>
-    )
-  }
+  useEffect(() => {
+    if (!containerRef.current) return
+
+    const map = L.map(containerRef.current).setView([defaultCenter.lat, defaultCenter.lng], 12)
+    addOsmTiles(map)
+
+    map.on('click', () => setSelected(null))
+
+    const bounds = []
+    mappable.forEach((issue) => {
+      const lat = Number(issue.latitude)
+      const lng = Number(issue.longitude)
+      bounds.push([lat, lng])
+      const marker = L.marker([lat, lng], {
+        title: `${formatIssueId(issue.id)} — ${formatEnum(issue.category)}`
+      }).addTo(map)
+      marker.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev)
+        setSelected(issue)
+      })
+    })
+
+    if (bounds.length > 1) {
+      map.fitBounds(bounds, { padding: [32, 32], maxZoom: 15 })
+    }
+
+    return () => {
+      map.remove()
+    }
+  }, [mappable, defaultCenter.lat, defaultCenter.lng])
 
   return (
-    <div style={{ height, borderRadius: '0.5rem', overflow: 'hidden' }} className="border">
-      <APIProvider apiKey={mapsKey} onError={() => setMapFailed(true)}>
-        <Map defaultCenter={defaultCenter} defaultZoom={12}>
-          {mappable.map((issue) => (
-            <Marker
-              key={issue.id}
-              position={{ lat: Number(issue.latitude), lng: Number(issue.longitude) }}
-              onClick={() => setSelected(issue)}
-            />
-          ))}
-          {selected && (
-            <InfoWindow
-              position={{ lat: Number(selected.latitude), lng: Number(selected.longitude) }}
-              onCloseClick={() => setSelected(null)}
-            >
-              <div className="small">
-                <div className="fw-bold">
-                  {formatIssueId(selected.id)} — {formatEnum(selected.category)}
-                </div>
-                <div className="text-muted">{selected.address}</div>
-                <div className="mt-1">
-                  Status: <strong>{formatEnum(selected.status)}</strong>
-                </div>
-                <Link to={`/coordinator/issues/${selected.id}`} className="d-inline-block mt-1">
-                  Inspect issue &rarr;
-                </Link>
+    <div className="position-relative" style={{ height, borderRadius: '0.5rem', overflow: 'hidden' }}>
+      <div ref={containerRef} style={{ height: '100%', width: '100%' }} className="border" />
+      {selected && (
+        <div
+          className="card shadow-sm position-absolute"
+          style={{ bottom: '12px', left: '12px', maxWidth: '300px', zIndex: 500 }}
+        >
+          <div className="card-body p-2 small">
+            <div className="d-flex justify-content-between align-items-start gap-2">
+              <div className="fw-bold">
+                {formatIssueId(selected.id)} — {formatEnum(selected.category)}
               </div>
-            </InfoWindow>
-          )}
-        </Map>
-      </APIProvider>
+              <button
+                type="button"
+                className="btn-close"
+                aria-label="Close"
+                style={{ fontSize: '0.65rem' }}
+                onClick={() => setSelected(null)}
+              />
+            </div>
+            <div className="text-muted">{selected.address}</div>
+            <div className="mt-1">
+              Status: <strong>{formatEnum(selected.status)}</strong>
+            </div>
+            <Link to={`/coordinator/issues/${selected.id}`} className="d-inline-block mt-1">
+              Inspect issue &rarr;
+            </Link>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
