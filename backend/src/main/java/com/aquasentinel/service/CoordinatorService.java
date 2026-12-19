@@ -31,7 +31,9 @@ public class CoordinatorService {
             IssueStatus.ASSIGNED,
             IssueStatus.ACCEPTED,
             IssueStatus.INSPECTING,
-            IssueStatus.IN_PROGRESS
+            IssueStatus.IN_PROGRESS,
+            IssueStatus.PENDING_VERIFICATION,
+            IssueStatus.REWORK_REQUIRED
     );
 
     private final WaterIssueRepository issueRepository;
@@ -42,6 +44,8 @@ public class CoordinatorService {
     private LeakMlAnalyzer leakMlAnalyzer;
     private UserWarningRepository userWarningRepository;
     private AutomatedWorkflowService automatedWorkflowService;
+    private ResolutionRepository resolutionRepository;
+    private RepairVerificationSubmissionRepository verificationRepository;
 
     @Value("${app.duplicate.radius-meters:30}")
     private double duplicateRadiusMeters = 30.0;
@@ -92,6 +96,16 @@ public class CoordinatorService {
     @Autowired(required = false)
     public void setAutomatedWorkflowService(@Lazy AutomatedWorkflowService automatedWorkflowService) {
         this.automatedWorkflowService = automatedWorkflowService;
+    }
+
+    @Autowired(required = false)
+    public void setResolutionRepository(ResolutionRepository resolutionRepository) {
+        this.resolutionRepository = resolutionRepository;
+    }
+
+    @Autowired(required = false)
+    public void setVerificationRepository(RepairVerificationSubmissionRepository verificationRepository) {
+        this.verificationRepository = verificationRepository;
     }
 
     public Page<IssueResponse> listIssues(
@@ -533,6 +547,7 @@ public class CoordinatorService {
                 .filter(i -> i.isMlManualReviewRequired() || "PENDING_VERIFICATION".equals(i.getMlModerationStatus()))
                 .count();
         long confirmedFakeCount = scoped.stream().filter(i -> "CONFIRMED_FAKE".equals(i.getMlModerationStatus())).count();
+        long pendingRepairVerificationCount = scoped.stream().filter(i -> i.getStatus() == IssueStatus.PENDING_VERIFICATION).count();
 
         List<TechnicianSummary> technicians = listTechnicians(coordinatorEmail);
         long availableTechnicians = technicians.stream()
@@ -546,6 +561,7 @@ public class CoordinatorService {
         res.put("escalated", escalatedCount);
         res.put("pendingMlReview", pendingMlReviewCount);
         res.put("confirmedFake", confirmedFakeCount);
+        res.put("pendingRepairVerifications", pendingRepairVerificationCount);
         res.put("availableTechnicians", availableTechnicians);
         res.put("totalRegionalTechnicians", technicians.size());
         res.put("modelVersion", leakMlAnalyzer != null ? leakMlAnalyzer.getModelVersion() : "aquasentinel-mobilenetv3-binary-v2");
@@ -680,6 +696,248 @@ public class CoordinatorService {
         return toIssueResponse(savedIssue);
     }
 
+    @Transactional(readOnly = true)
+    public List<PendingVerificationResponse> listVerifications(String statusFilter, String coordinatorEmail) {
+        User coordinator = getCoordinatorByEmail(coordinatorEmail);
+        if (verificationRepository == null) {
+            return List.of();
+        }
+        String normalizedStatus = (statusFilter == null || statusFilter.isBlank())
+                ? "PENDING_VERIFICATION"
+                : statusFilter.trim().toUpperCase();
+
+        List<RepairVerificationSubmission> submissions = "ALL".equals(normalizedStatus)
+                ? verificationRepository.findAll().stream()
+                        .sorted(Comparator.comparing(RepairVerificationSubmission::getSubmittedAt).reversed())
+                        .toList()
+                : verificationRepository.findByVerificationStatusOrderBySubmittedAtDesc(normalizedStatus);
+
+        return submissions.stream()
+                .filter(sub -> RegionScopeHelper.matchesIssueRegion(coordinator, sub.getIssue()))
+                .map(this::toPendingVerificationResponse)
+                .toList();
+    }
+
+    @Transactional
+    public IssueResponse approveVerification(Long issueId, String coordinatorEmail) {
+        User coordinator = getCoordinatorByEmail(coordinatorEmail);
+        ProfileCompletionHelper.assertComplete(coordinator);
+        WaterIssue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+        RegionScopeHelper.assertCanManageIssue(coordinator, issue);
+
+        if (issue.getStatus() != IssueStatus.PENDING_VERIFICATION) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Only issues in PENDING_VERIFICATION status can be approved");
+        }
+
+        WorkOrder wo = workOrderRepository.findFirstByIssueIdOrderByCreatedAtDesc(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Work order not found"));
+        if (wo.getStatus() != IssueStatus.PENDING_VERIFICATION) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Repair submission is not awaiting verification");
+        }
+
+        Instant now = Instant.now();
+        if (verificationRepository != null) {
+            RepairVerificationSubmission submission = verificationRepository
+                    .findFirstByWorkOrderIdOrderBySubmissionNumberDesc(wo.getId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                            "No repair verification submission found"));
+            if (!"PENDING_VERIFICATION".equals(submission.getVerificationStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This repair submission has already been " + submission.getVerificationStatus().toLowerCase());
+            }
+            submission.setVerificationStatus("APPROVED");
+            submission.setCoordinatorId(coordinator.getId());
+            submission.setVerifiedAt(now);
+            submission.setRejectionReason(null);
+            verificationRepository.save(submission);
+        }
+
+        if (resolutionRepository != null) {
+            resolutionRepository.findByWorkOrderId(wo.getId()).ifPresent(res -> {
+                res.setVerificationStatus("APPROVED");
+                res.setVerifiedByCoordinatorId(coordinator.getId());
+                res.setVerifiedAt(now);
+                res.setRejectionReason(null);
+                resolutionRepository.save(res);
+            });
+        }
+
+        wo.setStatus(IssueStatus.RESOLVED);
+        workOrderRepository.save(wo);
+
+        issue.setStatus(IssueStatus.RESOLVED);
+        WaterIssue savedIssue = issueRepository.save(issue);
+
+        saveEvent(savedIssue, coordinator.getId(), IssueStatus.PENDING_VERIFICATION, IssueStatus.RESOLVED,
+                "Coordinator " + coordinator.getName() + " verified and approved repair work.");
+
+        notificationService.notifyUser(
+                savedIssue.getReporterId(),
+                "Coordinator " + coordinator.getName() + " has verified and approved the repair for Issue #"
+                        + savedIssue.getId() + ". The issue is now RESOLVED — you may submit your rating and feedback.",
+                "REPAIR_APPROVED",
+                NotificationPriority.HIGH
+        );
+        notificationService.notifyUser(
+                wo.getTechnicianId(),
+                "Repair verified and approved for Work Order #" + wo.getId() + " (Issue #" + savedIssue.getId()
+                        + ") by Coordinator " + coordinator.getName() + ".",
+                "VERIFICATION_APPROVED",
+                NotificationPriority.NORMAL
+        );
+
+        return toIssueResponse(savedIssue);
+    }
+
+    @Transactional
+    public IssueResponse rejectVerification(Long issueId, VerificationRejectRequest req, String coordinatorEmail) {
+        User coordinator = getCoordinatorByEmail(coordinatorEmail);
+        ProfileCompletionHelper.assertComplete(coordinator);
+        if (req == null || req.reason() == null || req.reason().isBlank()) {
+            throw new UnprocessableEntityException("Rejection reason is required");
+        }
+        String reason = req.reason().trim();
+
+        WaterIssue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+        RegionScopeHelper.assertCanManageIssue(coordinator, issue);
+
+        if (issue.getStatus() != IssueStatus.PENDING_VERIFICATION) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Only issues in PENDING_VERIFICATION status can be rejected");
+        }
+
+        WorkOrder wo = workOrderRepository.findFirstByIssueIdOrderByCreatedAtDesc(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Work order not found"));
+        if (wo.getStatus() != IssueStatus.PENDING_VERIFICATION) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Repair submission is not awaiting verification");
+        }
+
+        Instant now = Instant.now();
+        if (verificationRepository != null) {
+            RepairVerificationSubmission submission = verificationRepository
+                    .findFirstByWorkOrderIdOrderBySubmissionNumberDesc(wo.getId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                            "No repair verification submission found"));
+            if (!"PENDING_VERIFICATION".equals(submission.getVerificationStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This repair submission has already been " + submission.getVerificationStatus().toLowerCase());
+            }
+            submission.setVerificationStatus("REJECTED");
+            submission.setCoordinatorId(coordinator.getId());
+            submission.setVerifiedAt(now);
+            submission.setRejectionReason(reason);
+            verificationRepository.save(submission);
+        }
+
+        if (resolutionRepository != null) {
+            resolutionRepository.findByWorkOrderId(wo.getId()).ifPresent(res -> {
+                res.setVerificationStatus("REJECTED");
+                res.setVerifiedByCoordinatorId(coordinator.getId());
+                res.setVerifiedAt(now);
+                res.setRejectionReason(reason);
+                resolutionRepository.save(res);
+            });
+        }
+
+        wo.setStatus(IssueStatus.REWORK_REQUIRED);
+        workOrderRepository.save(wo);
+
+        issue.setStatus(IssueStatus.REWORK_REQUIRED);
+        WaterIssue savedIssue = issueRepository.save(issue);
+
+        saveEvent(savedIssue, coordinator.getId(), IssueStatus.PENDING_VERIFICATION, IssueStatus.REWORK_REQUIRED,
+                "Repair rejected by Coordinator " + coordinator.getName() + ": " + reason);
+
+        // Notify ONLY the assigned technician — do NOT send completion notice to reporter
+        notificationService.notifyUser(
+                wo.getTechnicianId(),
+                "Rework Required on Work Order #" + wo.getId() + " (Issue #" + savedIssue.getId()
+                        + "): Rejected by Coordinator " + coordinator.getName() + " — Reason: " + reason
+                        + ". Please fix and resubmit new before/after photos.",
+                "REWORK_REQUIRED",
+                NotificationPriority.URGENT
+        );
+
+        return toIssueResponse(savedIssue);
+    }
+
+    private PendingVerificationResponse toPendingVerificationResponse(RepairVerificationSubmission sub) {
+        WaterIssue issue = sub.getIssue();
+        WorkOrder wo = sub.getWorkOrder();
+        User reporter = userRepository.findById(issue.getReporterId()).orElse(null);
+        User tech = userRepository.findById(sub.getTechnicianId()).orElse(null);
+        User coord = sub.getCoordinatorId() != null ? userRepository.findById(sub.getCoordinatorId()).orElse(null) : null;
+
+        List<IssueResponse.VerificationHistoryItem> history = verificationRepository != null
+                ? verificationRepository.findByIssueIdOrderBySubmissionNumberAsc(issue.getId()).stream()
+                        .map(this::toVerificationHistoryItem)
+                        .toList()
+                : List.of();
+
+        return new PendingVerificationResponse(
+                sub.getId(),
+                issue.getId(),
+                wo.getId(),
+                sub.getSubmissionNumber(),
+                issue.getReporterId(),
+                reporter != null ? reporter.getName() : "Reporter #" + issue.getReporterId(),
+                reporter != null ? reporter.getEmail() : null,
+                reporter != null ? reporter.getPhone() : null,
+                issue.getCategory().name(),
+                issue.getDescription(),
+                issue.getAddress(),
+                issue.getLandmark(),
+                issue.getLatitude(),
+                issue.getLongitude(),
+                issue.getSeverity() != null ? issue.getSeverity().name() : null,
+                issue.getPriority() != null ? issue.getPriority().name() : null,
+                issue.getStatus().name(),
+                sub.getTechnicianId(),
+                tech != null ? tech.getName() : "Technician #" + sub.getTechnicianId(),
+                tech != null ? tech.getEmail() : null,
+                tech != null ? tech.getPhone() : null,
+                sub.getBeforePhotoUrl(),
+                sub.getAfterPhotoUrl(),
+                sub.getRepairNotes(),
+                sub.getSubmittedAt(),
+                sub.getVerificationStatus(),
+                sub.getCoordinatorId(),
+                coord != null ? coord.getName() : null,
+                sub.getVerifiedAt(),
+                sub.getRejectionReason(),
+                history
+        );
+    }
+
+    private IssueResponse.VerificationHistoryItem toVerificationHistoryItem(RepairVerificationSubmission v) {
+        String techName = userRepository.findById(v.getTechnicianId())
+                .map(User::getName)
+                .orElse("Technician #" + v.getTechnicianId());
+        String coordName = v.getCoordinatorId() != null
+                ? userRepository.findById(v.getCoordinatorId()).map(User::getName).orElse("Coordinator #" + v.getCoordinatorId())
+                : null;
+        return new IssueResponse.VerificationHistoryItem(
+                v.getId(),
+                v.getSubmissionNumber(),
+                v.getTechnicianId(),
+                techName,
+                v.getBeforePhotoUrl(),
+                v.getAfterPhotoUrl(),
+                v.getRepairNotes(),
+                v.getSubmittedAt(),
+                v.getVerificationStatus(),
+                v.getCoordinatorId(),
+                coordName,
+                v.getVerifiedAt(),
+                v.getRejectionReason()
+        );
+    }
+
     private double haversineMeters(double lat1, double lon1, double lat2, double lon2) {
         double r = 6_371_000.0;
         double dLat = Math.toRadians(lat2 - lat1);
@@ -732,6 +990,7 @@ public class CoordinatorService {
                 null,
                 null,
                 null,
+                List.of(),
                 issue.getMlVerificationStatus(),
                 issue.getMlLeakProbability(),
                 issue.isMlManualReviewRequired(),

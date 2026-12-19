@@ -15,7 +15,8 @@ public record WorkOrderDetailResponse(
         IssueSummary issue,
         List<IssueResponse.MediaItem> media,
         List<IssueResponse.EventItem> timeline,
-        ResolutionResponse resolution
+        ResolutionResponse resolution,
+        List<IssueResponse.VerificationHistoryItem> verificationHistory
 ) {
     public record IssueSummary(
             Long id,

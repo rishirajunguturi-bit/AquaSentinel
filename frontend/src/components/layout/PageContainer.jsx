@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import {
   IconBell,
   IconChart,
+  IconCheckCircle,
   IconCopy,
   IconDrop,
   IconFileText,
@@ -132,6 +133,7 @@ function PageContainer({
 
   const coordinatorNavItems = [
     { to: '/coordinator', label: 'Overview & Issues', icon: <IconGrid /> },
+    { to: '/coordinator/verifications', label: 'Pending Verifications', icon: <IconCheckCircle /> },
     { to: '/coordinator/duplicates', label: 'Duplicate Detection', icon: <IconCopy /> },
     { to: '/coordinator/dispatch', label: 'Technician Dispatch', icon: <IconWrench /> },
     { to: '/coordinator/analytics', label: 'Analytics & Map', icon: <IconChart /> }

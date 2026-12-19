@@ -74,10 +74,13 @@ public class TechnicianController {
             @PathVariable Long id,
             @RequestParam(required = false) String repairNotes,
             @RequestParam(required = false) Instant resolvedAt,
+            @RequestParam(value = "beforeFile", required = false) MultipartFile beforeFile,
             @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "afterFile", required = false) MultipartFile afterFile,
             Authentication authentication) {
+        MultipartFile resolvedAfter = (afterFile != null && !afterFile.isEmpty()) ? afterFile : file;
         ResolutionResponse created = technicianService.submitResolution(
-                id, repairNotes, resolvedAt, file, authentication.getName());
+                id, repairNotes, resolvedAt, beforeFile, resolvedAfter, authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 

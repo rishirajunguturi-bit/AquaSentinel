@@ -7,6 +7,13 @@ public record ResolutionResponse(
         Long workOrderId,
         String repairNotes,
         Instant resolvedAt,
+        String beforeEvidenceUrl,
         String evidenceUrl,
-        Instant createdAt
+        String verificationStatus,
+        Long verifiedByCoordinatorId,
+        Instant verifiedAt,
+        String rejectionReason,
+        int submissionCount,
+        Instant createdAt,
+        String message
 ) {}

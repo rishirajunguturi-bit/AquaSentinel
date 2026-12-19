@@ -50,7 +50,7 @@ public class SlaScheduler {
         List<WorkOrder> active = workOrderRepository.findByStatusNot(IssueStatus.RESOLVED);
 
         for (WorkOrder wo : active) {
-            if (wo.getDueAt() == null) continue;
+            if (wo.getDueAt() == null || wo.getStatus() == IssueStatus.PENDING_VERIFICATION) continue;
 
             Instant dueAt = wo.getDueAt();
             Instant escalateAt = dueAt.plus(overdueUrgentHours, ChronoUnit.HOURS);

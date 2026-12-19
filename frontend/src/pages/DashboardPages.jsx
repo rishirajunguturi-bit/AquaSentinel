@@ -170,6 +170,8 @@ export function ReporterDashboard() {
                 <option value="TRIAGED">Triaged</option>
                 <option value="ASSIGNED">Assigned</option>
                 <option value="IN_PROGRESS">In progress</option>
+                <option value="PENDING_VERIFICATION">Pending Coordinator Verification</option>
+                <option value="REWORK_REQUIRED">Rework Required</option>
                 <option value="RESOLVED">Resolved</option>
                 <option value="REOPENED">Reopened</option>
               </select>
@@ -337,6 +339,7 @@ export function CoordinatorDashboard() {
   const totalReports = summary?.totalIssues ?? 0
   const resolvedCount = summary?.resolvedIssues ?? 0
   const duplicateCount = summary?.countsByStatus?.DUPLICATE ?? 0
+  const pendingVerificationCount = summary?.countsByStatus?.PENDING_VERIFICATION ?? 0
   const highPriorityCount = summary?.highPriorityIssues ?? 0
   const pendingCount = Math.max(0, totalReports - resolvedCount - duplicateCount)
 
@@ -349,6 +352,9 @@ export function CoordinatorDashboard() {
       subtitle="Automated triage, duplicate verification, priority scoring & field dispatch"
       headerRight={
         <div className="d-flex align-items-center gap-2 flex-wrap">
+          <Link to="/coordinator/verifications" className="btn btn-aqua btn-sm">
+            Pending Verifications ({pendingVerificationCount})
+          </Link>
           <span className={`aqs-pill ${isPrimaryCoordinator ? 'aqs-pill-success' : 'aqs-pill-primary'}`}>
             <IconCpu size={14} />{' '}
             {isPrimaryCoordinator
@@ -520,6 +526,8 @@ export function CoordinatorDashboard() {
                 <option value="TRIAGED">Triaged</option>
                 <option value="ASSIGNED">Assigned</option>
                 <option value="IN_PROGRESS">In progress</option>
+                <option value="PENDING_VERIFICATION">Pending Verification</option>
+                <option value="REWORK_REQUIRED">Rework Required</option>
                 <option value="RESOLVED">Resolved</option>
                 <option value="DUPLICATE">Duplicate</option>
                 <option value="REOPENED">Reopened</option>
@@ -698,7 +706,10 @@ export function TechnicianDashboard() {
   }, [page, statusFilter])
 
   const isOverdue = (wo) =>
-    wo.dueAt && new Date(wo.dueAt) < new Date() && wo.status !== 'RESOLVED'
+    wo.dueAt &&
+    new Date(wo.dueAt) < new Date() &&
+    wo.status !== 'RESOLVED' &&
+    wo.status !== 'PENDING_VERIFICATION'
 
   const activeCount = jobs.filter((wo) => wo.status !== 'RESOLVED').length
   const overdueCount = jobs.filter(isOverdue).length
@@ -757,6 +768,8 @@ export function TechnicianDashboard() {
             <option value="ACCEPTED">Accepted</option>
             <option value="INSPECTING">Inspecting</option>
             <option value="IN_PROGRESS">In progress</option>
+            <option value="PENDING_VERIFICATION">Pending Verification</option>
+            <option value="REWORK_REQUIRED">Rework Required</option>
             <option value="RESOLVED">Resolved</option>
           </select>
         </div>

@@ -11,6 +11,7 @@ import ReportIssuePage from './pages/ReportIssuePage.jsx'
 import MyReportsPage from './pages/MyReportsPage.jsx'
 import IssueDetailPage from './pages/IssueDetailPage.jsx'
 import CoordinatorIssueDetailPage from './pages/CoordinatorIssueDetailPage.jsx'
+import PendingVerificationsPage from './pages/PendingVerificationsPage.jsx'
 import TechnicianWorkOrderDetailPage from './pages/TechnicianWorkOrderDetailPage.jsx'
 import NotificationsPage from './pages/NotificationsPage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
@@ -87,6 +88,14 @@ function App() {
           element={
             <ProtectedRoute allowedRoles={['COORDINATOR']} requireProfileComplete>
               <CoordinatorDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/coordinator/verifications"
+          element={
+            <ProtectedRoute allowedRoles={['COORDINATOR']} requireProfileComplete>
+              <PendingVerificationsPage />
             </ProtectedRoute>
           }
         />

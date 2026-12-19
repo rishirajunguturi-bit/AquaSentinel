@@ -1,6 +1,8 @@
 package com.aquasentinel.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -55,7 +57,8 @@ public class WaterIssue {
     private Priority priority;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 40)
     private IssueStatus status;
 
     @Column(name = "observed_at")

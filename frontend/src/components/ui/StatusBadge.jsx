@@ -9,6 +9,7 @@ const PILL_STYLES = {
   ACCEPTED: 'aqs-pill-primary',
   INSPECTING: 'aqs-pill-primary',
   IN_PROGRESS: 'aqs-pill-primary',
+  REWORK_REQUIRED: 'aqs-pill-critical',
   RESOLVED: 'aqs-pill-success',
   DUPLICATE: 'aqs-pill-warning',
   REOPENED: 'aqs-pill-critical',
@@ -37,11 +38,16 @@ const PILL_STYLES = {
   EXPIRED: 'aqs-pill-neutral'
 }
 
+const DEFAULT_LABELS = {
+  PENDING_VERIFICATION: 'Pending Coordinator Verification',
+  REWORK_REQUIRED: 'Rework Required'
+}
+
 function StatusBadge({ status, label, className = '' }) {
   const pillClass = PILL_STYLES[status] || 'aqs-pill-neutral'
   return (
     <span className={`aqs-pill ${pillClass} ${className}`.trim()}>
-      {label || formatEnum(status)}
+      {label || DEFAULT_LABELS[status] || formatEnum(status)}
     </span>
   )
 }

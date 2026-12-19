@@ -38,6 +38,7 @@ class TechnicianServiceTest {
     @Mock private ResolutionRepository resolutionRepository;
     @Mock private UserRepository userRepository;
     @Mock private NotificationRepository notificationRepository;
+    @Mock private RepairVerificationSubmissionRepository verificationRepository;
 
     private TechnicianService technicianService;
     private WorkOrder workOrder;
@@ -55,7 +56,8 @@ class TechnicianServiceTest {
                 resolutionRepository,
                 userRepository,
                 fileStorageService,
-                notificationService
+                notificationService,
+                verificationRepository
         );
 
         issue = new WaterIssue() {
@@ -194,20 +196,24 @@ class TechnicianServiceTest {
 
         IssueMedia beforeMedia = new IssueMedia();
         beforeMedia.setMediaType("BEFORE_REPAIR");
+        beforeMedia.setFileUrl("/api/work-orders/20/evidence/before.jpg");
         when(mediaRepository.findByIssueIdOrderByUploadedAtAsc(10L)).thenReturn(java.util.List.of(beforeMedia));
 
         req.setStatus(IssueStatus.IN_PROGRESS);
         WorkOrderDetailResponse inProgress = technicianService.updateStatus(20L, req, "tech1@test.com");
         assertEquals("IN_PROGRESS", inProgress.status());
 
+        reset(notificationRepository);
         MockMultipartFile photo = new MockMultipartFile("file", "evidence.jpg", "image/jpeg", new byte[]{1, 2, 3});
-        ResolutionResponse resolved = technicianService.submitResolution(
+        ResolutionResponse submitted = technicianService.submitResolution(
                 20L, "Replaced valve", Instant.now(), photo, "tech1@test.com");
-        assertEquals("Replaced valve", resolved.repairNotes());
-        assertEquals(IssueStatus.RESOLVED, workOrder.getStatus());
-        assertEquals(IssueStatus.RESOLVED, issue.getStatus());
-        // Notifies reporter (1L) and coordinator (3L)
-        verify(notificationRepository, atLeast(2)).save(any(Notification.class));
+        assertEquals("Replaced valve", submitted.repairNotes());
+        assertEquals("PENDING_VERIFICATION", submitted.verificationStatus());
+        assertEquals(IssueStatus.PENDING_VERIFICATION, workOrder.getStatus());
+        assertEquals(IssueStatus.PENDING_VERIFICATION, issue.getStatus());
+        // Notifies coordinator (3L) ONLY — never notifies reporter (1L) before coordinator verification
+        verify(notificationRepository, times(1)).save(argThat(n -> n.getUserId().equals(3L) && "VERIFICATION_REQUIRED".equals(n.getType())));
+        verify(notificationRepository, never()).save(argThat(n -> n.getUserId().equals(1L)));
     }
 
     @Test

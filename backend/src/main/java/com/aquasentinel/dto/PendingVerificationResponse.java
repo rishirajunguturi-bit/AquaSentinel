@@ -1,0 +1,39 @@
+package com.aquasentinel.dto;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+
+public record PendingVerificationResponse(
+        Long submissionId,
+        Long issueId,
+        Long workOrderId,
+        int submissionNumber,
+        Long reporterId,
+        String reporterName,
+        String reporterEmail,
+        String reporterPhone,
+        String category,
+        String description,
+        String address,
+        String landmark,
+        BigDecimal latitude,
+        BigDecimal longitude,
+        String severity,
+        String priority,
+        String issueStatus,
+        Long technicianId,
+        String technicianName,
+        String technicianEmail,
+        String technicianPhone,
+        String beforePhotoUrl,
+        String afterPhotoUrl,
+        String repairNotes,
+        Instant submittedAt,
+        String verificationStatus,
+        Long coordinatorId,
+        String coordinatorName,
+        Instant verifiedAt,
+        String rejectionReason,
+        List<IssueResponse.VerificationHistoryItem> history
+) {}

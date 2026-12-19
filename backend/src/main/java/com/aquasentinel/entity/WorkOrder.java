@@ -1,6 +1,8 @@
 package com.aquasentinel.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 
 @Entity
@@ -30,7 +32,8 @@ public class WorkOrder {
     private Instant dueAt;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 40)
     private IssueStatus status;
 
     @Column(name = "due_soon_alert_sent", nullable = false)

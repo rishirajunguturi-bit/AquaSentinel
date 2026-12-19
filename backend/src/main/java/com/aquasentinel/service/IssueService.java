@@ -30,6 +30,12 @@ public class IssueService {
     private LeakMlAnalyzer leakMlAnalyzer;
     private CoordinatorService coordinatorService;
     private AutomatedWorkflowService automatedWorkflowService;
+    private RepairVerificationSubmissionRepository verificationRepository;
+
+    @Autowired(required = false)
+    public void setVerificationRepository(RepairVerificationSubmissionRepository verificationRepository) {
+        this.verificationRepository = verificationRepository;
+    }
 
     public IssueService(
             WaterIssueRepository issueRepository,
@@ -135,7 +141,7 @@ public class IssueService {
 
         notificationService.notifyUser(reporterId, "Issue #" + saved.getId() + " submitted (OPEN).");
 
-        return toResponse(saved, List.of(), List.of(event), null, null, null);
+        return toResponse(saved, List.of(), List.of(event), null, null, null, List.of());
     }
 
     @Transactional
@@ -245,7 +251,7 @@ public class IssueService {
                 ? issueRepository.findByReporterIdAndStatus(reporterId, status, pageable)
                 : issueRepository.findByReporterId(reporterId, pageable);
 
-        return page.map(issue -> toResponse(issue, List.of(), List.of(), null, null, null));
+        return page.map(issue -> toResponse(issue, List.of(), List.of(), null, null, null, List.of()));
     }
 
     public IssueResponse getIssueDetail(Long issueId, String callerEmail) {
@@ -273,11 +279,50 @@ public class IssueService {
         IssueResponse.ResolutionItem resolution = latestWo != null
                 ? resolutionRepository.findByWorkOrderId(latestWo.getId())
                         .map(r -> new IssueResponse.ResolutionItem(
-                                r.getId(), r.getRepairNotes(), r.getResolvedAt(), r.getEvidenceUrl()))
+                                r.getId(),
+                                r.getRepairNotes(),
+                                r.getResolvedAt(),
+                                r.getBeforeEvidenceUrl(),
+                                r.getEvidenceUrl(),
+                                r.getVerificationStatus(),
+                                r.getVerifiedByCoordinatorId(),
+                                r.getVerifiedByCoordinatorId() != null
+                                        ? userRepository.findById(r.getVerifiedByCoordinatorId())
+                                                .map(User::getName)
+                                                .orElse("Coordinator #" + r.getVerifiedByCoordinatorId())
+                                        : null,
+                                r.getVerifiedAt(),
+                                r.getRejectionReason(),
+                                r.getSubmissionCount()))
                         .orElse(null)
                 : null;
 
-        return toResponse(issue, media, events, feedback, assignment, resolution);
+        List<IssueResponse.VerificationHistoryItem> verificationHistory = verificationRepository != null
+                ? verificationRepository.findByIssueIdOrderBySubmissionNumberAsc(issueId).stream()
+                        .map(v -> new IssueResponse.VerificationHistoryItem(
+                                v.getId(),
+                                v.getSubmissionNumber(),
+                                v.getTechnicianId(),
+                                userRepository.findById(v.getTechnicianId())
+                                        .map(User::getName)
+                                        .orElse("Technician #" + v.getTechnicianId()),
+                                v.getBeforePhotoUrl(),
+                                v.getAfterPhotoUrl(),
+                                v.getRepairNotes(),
+                                v.getSubmittedAt(),
+                                v.getVerificationStatus(),
+                                v.getCoordinatorId(),
+                                v.getCoordinatorId() != null
+                                        ? userRepository.findById(v.getCoordinatorId())
+                                                .map(User::getName)
+                                                .orElse("Coordinator #" + v.getCoordinatorId())
+                                        : null,
+                                v.getVerifiedAt(),
+                                v.getRejectionReason()))
+                        .toList()
+                : List.of();
+
+        return toResponse(issue, media, events, feedback, assignment, resolution, verificationHistory);
     }
 
     public byte[] getOwnedMediaBytes(Long issueId, String filename, String callerEmail) {
@@ -373,7 +418,8 @@ public class IssueService {
             List<IssueEvent> events,
             Feedback feedback,
             IssueResponse.AssignmentItem activeAssignment,
-            IssueResponse.ResolutionItem resolution) {
+            IssueResponse.ResolutionItem resolution,
+            List<IssueResponse.VerificationHistoryItem> verificationHistory) {
         List<IssueResponse.MediaItem> mediaItems = media.stream()
                 .map(m -> new IssueResponse.MediaItem(m.getId(), m.getFileUrl(), m.getMediaType(), m.getUploadedAt()))
                 .toList();
@@ -419,6 +465,7 @@ public class IssueService {
                 feedbackItem,
                 activeAssignment,
                 resolution,
+                verificationHistory != null ? verificationHistory : List.of(),
                 issue.getMlVerificationStatus(),
                 issue.getMlLeakProbability(),
                 issue.isMlManualReviewRequired(),

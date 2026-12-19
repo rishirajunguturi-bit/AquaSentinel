@@ -1,6 +1,8 @@
 package com.aquasentinel.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 
 @Entity
@@ -19,11 +21,13 @@ public class IssueEvent {
     private Long actorId;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "old_status")
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "old_status", length = 40)
     private IssueStatus oldStatus;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "new_status", nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "new_status", nullable = false, length = 40)
     private IssueStatus newStatus;
 
     @Column(length = 500)

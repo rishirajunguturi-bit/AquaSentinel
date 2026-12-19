@@ -25,7 +25,9 @@ public class AutomatedWorkflowService {
             IssueStatus.ASSIGNED,
             IssueStatus.ACCEPTED,
             IssueStatus.INSPECTING,
-            IssueStatus.IN_PROGRESS
+            IssueStatus.IN_PROGRESS,
+            IssueStatus.PENDING_VERIFICATION,
+            IssueStatus.REWORK_REQUIRED
     );
 
     private static final Set<String> STOP_TOKENS = Set.of(

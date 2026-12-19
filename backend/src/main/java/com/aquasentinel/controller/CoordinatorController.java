@@ -97,6 +97,31 @@ public class CoordinatorController {
         return ResponseEntity.ok(coordinatorService.reassignTechnician(id, request, authentication.getName()));
     }
 
+    @GetMapping("/api/coordinator/verifications")
+    @PreAuthorize("hasRole('COORDINATOR')")
+    public ResponseEntity<List<PendingVerificationResponse>> listVerifications(
+            @RequestParam(required = false) String status,
+            Authentication authentication) {
+        return ResponseEntity.ok(coordinatorService.listVerifications(status, authentication.getName()));
+    }
+
+    @PostMapping("/api/issues/{id}/verification/approve")
+    @PreAuthorize("hasRole('COORDINATOR')")
+    public ResponseEntity<IssueResponse> approveVerification(
+            @PathVariable Long id,
+            Authentication authentication) {
+        return ResponseEntity.ok(coordinatorService.approveVerification(id, authentication.getName()));
+    }
+
+    @PostMapping("/api/issues/{id}/verification/reject")
+    @PreAuthorize("hasRole('COORDINATOR')")
+    public ResponseEntity<IssueResponse> rejectVerification(
+            @PathVariable Long id,
+            @Valid @RequestBody VerificationRejectRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(coordinatorService.rejectVerification(id, request, authentication.getName()));
+    }
+
     @GetMapping("/api/coordinator/automation-status")
     @PreAuthorize("hasRole('COORDINATOR')")
     public ResponseEntity<java.util.Map<String, Object>> automationStatus(Authentication authentication) {

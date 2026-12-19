@@ -26,6 +26,7 @@ public record IssueResponse(
         FeedbackItem feedback,
         AssignmentItem activeAssignment,
         ResolutionItem resolution,
+        List<VerificationHistoryItem> verificationHistory,
         String mlVerificationStatus,
         Double mlLeakProbability,
         boolean mlManualReviewRequired,
@@ -45,6 +46,33 @@ public record IssueResponse(
     public record EventItem(Long id, String oldStatus, String newStatus, String note, Instant createdAt) {}
     public record FeedbackItem(Long id, int cycle, int rating, String comment, Instant createdAt) {}
     public record AssignmentItem(Long workOrderId, Long technicianId, String technicianName, Instant dueAt, String status) {}
-    public record ResolutionItem(Long id, String repairNotes, Instant resolvedAt, String evidenceUrl) {}
+    public record ResolutionItem(
+            Long id,
+            String repairNotes,
+            Instant resolvedAt,
+            String beforeEvidenceUrl,
+            String evidenceUrl,
+            String verificationStatus,
+            Long verifiedByCoordinatorId,
+            String verifiedByCoordinatorName,
+            Instant verifiedAt,
+            String rejectionReason,
+            int submissionCount
+    ) {}
+    public record VerificationHistoryItem(
+            Long id,
+            int submissionNumber,
+            Long technicianId,
+            String technicianName,
+            String beforePhotoUrl,
+            String afterPhotoUrl,
+            String repairNotes,
+            Instant submittedAt,
+            String verificationStatus,
+            Long coordinatorId,
+            String coordinatorName,
+            Instant verifiedAt,
+            String rejectionReason
+    ) {}
     public record SuggestedPriorityItem(String priority, int score, String summary, List<String> factors) {}
 }

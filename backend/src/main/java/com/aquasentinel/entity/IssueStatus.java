@@ -7,6 +7,8 @@ public enum IssueStatus {
     ACCEPTED,
     INSPECTING,
     IN_PROGRESS,
+    PENDING_VERIFICATION,
+    REWORK_REQUIRED,
     RESOLVED,
     DUPLICATE,
     REOPENED

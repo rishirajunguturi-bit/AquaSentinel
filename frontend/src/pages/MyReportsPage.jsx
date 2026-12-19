@@ -59,6 +59,8 @@ function MyReportsPage() {
               <option value="ACCEPTED">Accepted</option>
               <option value="INSPECTING">Inspecting</option>
               <option value="IN_PROGRESS">In progress</option>
+              <option value="PENDING_VERIFICATION">Pending Coordinator Verification</option>
+              <option value="REWORK_REQUIRED">Rework Required</option>
               <option value="RESOLVED">Resolved</option>
               <option value="DUPLICATE">Duplicate</option>
               <option value="REOPENED">Reopened</option>

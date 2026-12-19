@@ -26,7 +26,14 @@ const RESOLUTION_PRESETS = [
 const NEXT_STEP = {
   ASSIGNED: { status: 'ACCEPTED', label: 'Accept Job' },
   ACCEPTED: { status: 'INSPECTING', label: 'Start Inspection' },
-  INSPECTING: { status: 'IN_PROGRESS', label: 'Start Repair (In Progress)' }
+  INSPECTING: { status: 'IN_PROGRESS', label: 'Start Repair (In Progress)' },
+  REWORK_REQUIRED: { status: 'IN_PROGRESS', label: 'Start Rework (In Progress)' }
+}
+
+function getDefaultDateTimeLocal() {
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`
 }
 
 function ProtectedPhoto({ url, alt = 'Photo' }) {
@@ -73,10 +80,13 @@ function TechnicianWorkOrderDetailPage() {
 
   const [statusNote, setStatusNote] = useState(QUICK_NOTES[0])
   const [beforeFile, setBeforeFile] = useState(null)
+  const [beforeRepairFile, setBeforeRepairFile] = useState(null)
+  const [beforePreviewUrl, setBeforePreviewUrl] = useState(null)
   const [repairNotes, setRepairNotes] = useState('')
-  const [resolvedAt, setResolvedAt] = useState('')
+  const [resolvedAt, setResolvedAt] = useState(() => getDefaultDateTimeLocal())
   const [evidenceFile, setEvidenceFile] = useState(null)
   const [previewUrl, setPreviewUrl] = useState(null)
+  const [submittingVerification, setSubmittingVerification] = useState(false)
 
   async function loadWorkOrder() {
     try {
@@ -96,6 +106,16 @@ function TechnicianWorkOrderDetailPage() {
   }, [id])
 
   useEffect(() => {
+    if (!beforeRepairFile) {
+      setBeforePreviewUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(beforeRepairFile)
+    setBeforePreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [beforeRepairFile])
+
+  useEffect(() => {
     if (!evidenceFile) {
       setPreviewUrl(null)
       return
@@ -106,10 +126,28 @@ function TechnicianWorkOrderDetailPage() {
   }, [evidenceFile])
 
   const nextStep = wo ? NEXT_STEP[wo.status] : null
+  const latestVerification = wo?.verificationHistory?.length
+    ? wo.verificationHistory[wo.verificationHistory.length - 1]
+    : null
+  const latestRejectedAt =
+    latestVerification?.verificationStatus === 'REJECTED' && latestVerification?.verifiedAt
+      ? new Date(latestVerification.verifiedAt).getTime()
+      : null
+  const hasBeforePhotoForCycle = Boolean(
+    wo?.media?.some((m) => {
+      if (m.mediaType !== 'BEFORE_REPAIR') return false
+      if (!latestRejectedAt) return true
+      return new Date(m.uploadedAt).getTime() > latestRejectedAt
+    })
+  )
   const hasBeforePhoto = Boolean(wo?.media?.some((m) => m.mediaType === 'BEFORE_REPAIR'))
   const hasBeforeReady = hasBeforePhoto || Boolean(beforeFile)
-  const needsBeforePhoto = nextStep?.status === 'IN_PROGRESS' && !hasBeforeReady
-  const isOverdue = wo?.dueAt && new Date(wo.dueAt) < new Date() && wo.status !== 'RESOLVED'
+  const needsBeforePhoto = nextStep?.status === 'IN_PROGRESS' && wo?.status !== 'REWORK_REQUIRED' && !hasBeforeReady
+  const isOverdue =
+    wo?.dueAt &&
+    new Date(wo.dueAt) < new Date() &&
+    wo.status !== 'RESOLVED' &&
+    wo.status !== 'PENDING_VERIFICATION'
 
   async function handleNextStatus() {
     const next = NEXT_STEP[wo?.status]
@@ -162,23 +200,48 @@ function TechnicianWorkOrderDetailPage() {
     e.preventDefault()
     setError(null)
     setSuccess(null)
+
+    if (!repairNotes.trim()) {
+      setError('Repair description / notes are required.')
+      return
+    }
+    if (!beforeRepairFile && !hasBeforePhotoForCycle) {
+      setError('Both Before Repair photo and After Repair photo are required.')
+      return
+    }
+    if (!evidenceFile) {
+      setError('Both Before Repair photo and After Repair photo are required.')
+      return
+    }
+
+    setSubmittingVerification(true)
     try {
       const formData = new FormData()
-      formData.append('repairNotes', repairNotes)
-      formData.append('resolvedAt', new Date(resolvedAt).toISOString())
-      if (evidenceFile) {
-        formData.append('file', evidenceFile)
+      formData.append('repairNotes', repairNotes.trim())
+      formData.append(
+        'resolvedAt',
+        resolvedAt ? new Date(resolvedAt).toISOString() : new Date().toISOString()
+      )
+      if (beforeRepairFile) {
+        formData.append('beforeFile', beforeRepairFile)
       }
-      await axiosClient.post(`/api/work-orders/${id}/resolution`, formData, {
+      formData.append('file', evidenceFile)
+      const res = await axiosClient.post(`/api/work-orders/${id}/resolution`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       })
       setRepairNotes('')
-      setResolvedAt('')
+      setResolvedAt(getDefaultDateTimeLocal())
+      setBeforeRepairFile(null)
       setEvidenceFile(null)
-      setSuccess('Repair resolution submitted.')
+      setSuccess(
+        res.data?.message ||
+          'Repair evidence submitted successfully. Waiting for coordinator verification.'
+      )
       loadWorkOrder()
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to submit resolution')
+      setError(err.response?.data?.message || 'Failed to submit repair evidence for verification')
+    } finally {
+      setSubmittingVerification(false)
     }
   }
 
@@ -254,16 +317,97 @@ function TechnicianWorkOrderDetailPage() {
               )}
             </Card>
 
+            {wo.status === 'PENDING_VERIFICATION' && (
+              <Alert variant="warning" className="mb-4">
+                <strong>Pending Coordinator Verification:</strong> Repair evidence submitted successfully. Waiting for coordinator verification before the report can be marked resolved.
+              </Alert>
+            )}
+
+            {wo.status === 'REWORK_REQUIRED' && (
+              <Alert variant="danger" className="mb-4">
+                <strong>Rework Required by Coordinator:</strong>{' '}
+                {wo.resolution?.rejectionReason || latestVerification?.rejectionReason || 'Corrections requested.'}
+                <div className="small mt-1">
+                  Click <strong>Start Rework (In Progress)</strong> on the right, fix the issue, and upload new Before and After repair photos.
+                </div>
+              </Alert>
+            )}
+
             {wo.resolution && (
               <Card className="mb-4">
-                <h2 className="h6 fw-bold mb-3">Resolution Proof</h2>
+                <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                  <h2 className="h6 fw-bold mb-0">Latest Submitted Repair Evidence</h2>
+                  {wo.resolution.verificationStatus && (
+                    <StatusBadge
+                      status={
+                        wo.resolution.verificationStatus === 'APPROVED'
+                          ? 'RESOLVED'
+                          : wo.resolution.verificationStatus === 'REJECTED'
+                            ? 'REWORK_REQUIRED'
+                            : 'PENDING_VERIFICATION'
+                      }
+                      label={
+                        wo.resolution.verificationStatus === 'APPROVED'
+                          ? 'Approved by Coordinator'
+                          : wo.resolution.verificationStatus === 'REJECTED'
+                            ? 'Rejected — Rework Required'
+                            : 'Pending Coordinator Verification'
+                      }
+                    />
+                  )}
+                </div>
                 <p className="mb-1">
                   <strong>Repair Notes:</strong> {wo.resolution.repairNotes}
                 </p>
                 <div className="small text-aqs-secondary mb-3">
-                  Completed: {new Date(wo.resolution.resolvedAt).toLocaleString()}
+                  Submitted: {new Date(wo.resolution.resolvedAt).toLocaleString()}
                 </div>
-                <ProtectedPhoto url={wo.resolution.evidenceUrl} alt="Resolution evidence" />
+                <div className="row g-3">
+                  {wo.resolution.beforeEvidenceUrl && (
+                    <div className="col-sm-6">
+                      <div className="aqs-section-label mb-1">Before Repair Photo</div>
+                      <ProtectedPhoto url={wo.resolution.beforeEvidenceUrl} alt="Before repair" />
+                    </div>
+                  )}
+                  <div className={wo.resolution.beforeEvidenceUrl ? 'col-sm-6' : 'col-12'}>
+                    <div className="aqs-section-label mb-1">After Repair Photo</div>
+                    <ProtectedPhoto url={wo.resolution.evidenceUrl} alt="After repair" />
+                  </div>
+                </div>
+              </Card>
+            )}
+
+            {wo.verificationHistory?.length > 0 && (
+              <Card className="mb-4">
+                <h2 className="h6 fw-bold mb-3">Verification &amp; Rejection History</h2>
+                <div className="d-flex flex-column gap-3">
+                  {wo.verificationHistory.map((h) => (
+                    <div key={h.id} className="p-3 rounded border bg-light small">
+                      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+                        <strong>Submission #{h.submissionNumber}</strong>
+                        <StatusBadge
+                          status={
+                            h.verificationStatus === 'APPROVED'
+                              ? 'RESOLVED'
+                              : h.verificationStatus === 'REJECTED'
+                                ? 'REWORK_REQUIRED'
+                                : 'PENDING_VERIFICATION'
+                          }
+                        />
+                      </div>
+                      <div className="mb-1"><strong>Notes:</strong> {h.repairNotes}</div>
+                      <div className="text-aqs-secondary">
+                        Submitted: {new Date(h.submittedAt).toLocaleString()}
+                        {h.verifiedAt && ` · Reviewed: ${new Date(h.verifiedAt).toLocaleString()}`}
+                      </div>
+                      {h.rejectionReason && (
+                        <div className="text-danger mt-1">
+                          <strong>Rejection Reason:</strong> {h.rejectionReason}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </Card>
             )}
 
@@ -350,10 +494,10 @@ function TechnicianWorkOrderDetailPage() {
 
             {wo.status === 'IN_PROGRESS' && (
               <Card>
-                <h2 className="h6 fw-bold mb-3">Submit Repair</h2>
+                <h2 className="h6 fw-bold mb-3">Submit Repair for Verification</h2>
                 <form onSubmit={handleResolutionSubmit}>
                   <div className="mb-3">
-                    <label className="form-label fw-medium">Repair Notes</label>
+                    <label className="form-label fw-medium">Repair Description / Notes</label>
                     <div className="d-flex gap-2 flex-wrap mb-2">
                       {RESOLUTION_PRESETS.map((preset) => (
                         <button
@@ -371,10 +515,52 @@ function TechnicianWorkOrderDetailPage() {
                     <textarea
                       className="form-control aqua-input"
                       rows="3"
+                      placeholder="Describe the repair work completed..."
                       value={repairNotes}
                       onChange={(e) => setRepairNotes(e.target.value)}
                       required
                     />
+                  </div>
+                  <div className="mb-3">
+                    <label className="form-label fw-medium">
+                      Before Repair Photo (JPG/PNG, max 5 MB){' '}
+                      {hasBeforePhotoForCycle && !beforeRepairFile && (
+                        <span className="text-success small fw-normal">(Uploaded during inspection)</span>
+                      )}
+                    </label>
+                    <input
+                      type="file"
+                      className="form-control aqua-input"
+                      accept="image/jpeg,image/png"
+                      onChange={(e) => setBeforeRepairFile(e.target.files?.[0] || null)}
+                      required={!hasBeforePhotoForCycle}
+                    />
+                    {beforePreviewUrl && (
+                      <img
+                        src={beforePreviewUrl}
+                        alt="Before repair preview"
+                        className="img-fluid rounded border mt-2"
+                        style={{ maxHeight: '160px' }}
+                      />
+                    )}
+                  </div>
+                  <div className="mb-3">
+                    <label className="form-label fw-medium">After Repair Photo (JPG/PNG, max 5 MB)</label>
+                    <input
+                      type="file"
+                      className="form-control aqua-input"
+                      accept="image/jpeg,image/png"
+                      onChange={(e) => setEvidenceFile(e.target.files?.[0] || null)}
+                      required
+                    />
+                    {previewUrl && (
+                      <img
+                        src={previewUrl}
+                        alt="After repair preview"
+                        className="img-fluid rounded border mt-2"
+                        style={{ maxHeight: '160px' }}
+                      />
+                    )}
                   </div>
                   <DateTimePickerField
                     id="completion-time"
@@ -388,26 +574,8 @@ function TechnicianWorkOrderDetailPage() {
                       { label: '-1h', offsetMinutes: -60 }
                     ]}
                   />
-                  <div className="mb-3">
-                    <label className="form-label fw-medium">Evidence Photo (JPG/PNG, max 5 MB)</label>
-                    <input
-                      type="file"
-                      className="form-control aqua-input"
-                      accept="image/jpeg,image/png"
-                      onChange={(e) => setEvidenceFile(e.target.files?.[0] || null)}
-                      required
-                    />
-                    {previewUrl && (
-                      <img
-                        src={previewUrl}
-                        alt="Evidence preview"
-                        className="img-fluid rounded border mt-2"
-                        style={{ maxHeight: '180px' }}
-                      />
-                    )}
-                  </div>
-                  <Button type="submit" className="w-100">
-                    Submit Repair Resolution
+                  <Button type="submit" className="w-100" disabled={submittingVerification}>
+                    {submittingVerification ? 'Submitting...' : 'Submit for Verification'}
                   </Button>
                 </form>
               </Card>

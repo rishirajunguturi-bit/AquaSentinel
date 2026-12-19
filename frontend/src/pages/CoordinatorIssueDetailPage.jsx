@@ -190,6 +190,9 @@ function CoordinatorIssueDetailPage() {
   const [updateMessage, setUpdateMessage] = useState('')
   const [moderationNote, setModerationNote] = useState('')
   const [moderating, setModerating] = useState(false)
+  const [verifyingRepair, setVerifyingRepair] = useState(false)
+  const [showRejectBox, setShowRejectBox] = useState(false)
+  const [rejectionReason, setRejectionReason] = useState('')
 
   async function loadData() {
     try {
@@ -330,6 +333,50 @@ function CoordinatorIssueDetailPage() {
     }
   }
 
+  async function handleApproveRepair() {
+    if (!window.confirm(`Approve repair for ${formatIssueId(id)}, mark as RESOLVED, and notify reporter?`)) {
+      return
+    }
+    setVerifyingRepair(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      await axiosClient.post(`/api/issues/${id}/verification/approve`)
+      setShowRejectBox(false)
+      setRejectionReason('')
+      setSuccess('Repair verified and approved. Status is now RESOLVED and reporter has been notified.')
+      loadData()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to approve repair')
+    } finally {
+      setVerifyingRepair(false)
+    }
+  }
+
+  async function handleRejectRepair(e) {
+    e.preventDefault()
+    if (!rejectionReason.trim()) {
+      setError('Rejection reason is required.')
+      return
+    }
+    setVerifyingRepair(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      await axiosClient.post(`/api/issues/${id}/verification/reject`, {
+        reason: rejectionReason.trim()
+      })
+      setShowRejectBox(false)
+      setRejectionReason('')
+      setSuccess('Repair rejected (REWORK_REQUIRED). Technician notified with rejection reason.')
+      loadData()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to reject repair')
+    } finally {
+      setVerifyingRepair(false)
+    }
+  }
+
   const isConfirmedFake = issue?.mlModerationStatus === 'CONFIRMED_FAKE'
   const isTerminal = issue && (issue.status === 'RESOLVED' || issue.status === 'DUPLICATE')
   const canTriagePriority = issue && !isConfirmedFake && !isTerminal
@@ -337,7 +384,12 @@ function CoordinatorIssueDetailPage() {
     issue &&
     !isConfirmedFake &&
     (issue.status === 'OPEN' || issue.status === 'TRIAGED' || issue.status === 'REOPENED')
-  const canAssign = issue && !isConfirmedFake && !isTerminal && (issue.priority || issue.activeAssignment)
+  const canAssign =
+    issue &&
+    !isConfirmedFake &&
+    !isTerminal &&
+    issue.status !== 'PENDING_VERIFICATION' &&
+    (issue.priority || issue.activeAssignment)
 
   const { matched: localTechnicians, allSorted: allTechnicians, hasLocalFilter } = useMemo(
     () => filterAndSortTechnicians(technicians, issue),
@@ -548,14 +600,105 @@ function CoordinatorIssueDetailPage() {
 
               {issue.resolution && (
                 <div className="border rounded p-3 bg-light mb-3">
-                  <h3 className="h6 fw-semibold mb-1">Repair Resolution</h3>
+                  <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <h3 className="h6 fw-semibold mb-0">Repair Verification Evidence</h3>
+                    <StatusBadge status={issue.status} />
+                  </div>
                   <p className="mb-1 small">
                     <strong>Repair Notes:</strong> {issue.resolution.repairNotes}
                   </p>
-                  <div className="small text-aqs-secondary mb-2">
-                    Completed: {new Date(issue.resolution.resolvedAt).toLocaleString()}
+                  <div className="small text-aqs-secondary mb-3">
+                    Submitted: {new Date(issue.resolution.resolvedAt).toLocaleString()}
+                    {issue.resolution.verifiedAt &&
+                      ` · Reviewed by ${issue.resolution.verifiedByCoordinatorName || 'Coordinator'}: ${new Date(issue.resolution.verifiedAt).toLocaleString()}`}
                   </div>
-                  <ProtectedPhoto url={issue.resolution.evidenceUrl} />
+                  <div className="row g-3 mb-3">
+                    {issue.resolution.beforeEvidenceUrl && (
+                      <div className="col-sm-6">
+                        <div className="aqs-section-label mb-1">Before Repair Photo</div>
+                        <ProtectedPhoto url={issue.resolution.beforeEvidenceUrl} />
+                      </div>
+                    )}
+                    <div className={issue.resolution.beforeEvidenceUrl ? 'col-sm-6' : 'col-12'}>
+                      <div className="aqs-section-label mb-1">After Repair Photo</div>
+                      <ProtectedPhoto url={issue.resolution.evidenceUrl} />
+                    </div>
+                  </div>
+                  {issue.resolution.rejectionReason && (
+                    <Alert variant="danger" className="py-2 small mb-2">
+                      <strong>Rejection Reason:</strong> {issue.resolution.rejectionReason}
+                    </Alert>
+                  )}
+                  {issue.status === 'PENDING_VERIFICATION' && (
+                    <div className="pt-2 border-top">
+                      <div className="d-flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          disabled={verifyingRepair}
+                          onClick={handleApproveRepair}
+                        >
+                          {verifyingRepair ? 'Processing...' : 'Approve Work'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="danger"
+                          disabled={verifyingRepair}
+                          onClick={() => setShowRejectBox((v) => !v)}
+                        >
+                          Reject Work
+                        </Button>
+                      </div>
+                      {showRejectBox && (
+                        <form onSubmit={handleRejectRepair} className="mt-3 p-2 bg-white rounded border">
+                          <label className="form-label small fw-semibold mb-1">
+                            Rejection Reason (required — sent to technician)
+                          </label>
+                          <textarea
+                            className="form-control form-control-sm aqua-input mb-2"
+                            rows="2"
+                            value={rejectionReason}
+                            onChange={(e) => setRejectionReason(e.target.value)}
+                            placeholder="Describe why rework is required..."
+                            required
+                          />
+                          <div className="d-flex gap-2">
+                            <Button type="submit" variant="danger" className="btn-sm" disabled={verifyingRepair}>
+                              Confirm Rejection
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="btn-sm"
+                              onClick={() => setShowRejectBox(false)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {issue.verificationHistory?.length > 0 && (
+                <div className="border rounded p-3 bg-white mb-3">
+                  <h3 className="h6 fw-semibold mb-2">Verification &amp; Rejection History</h3>
+                  <ul className="list-group list-group-flush small">
+                    {issue.verificationHistory.map((h) => (
+                      <li key={h.id} className="list-group-item px-0 py-1 d-flex justify-content-between flex-wrap gap-2">
+                        <div>
+                          <strong>Submission #{h.submissionNumber}</strong> ({h.technicianName}) — {h.repairNotes}
+                          {h.rejectionReason && (
+                            <div className="text-danger">Rejected: {h.rejectionReason}</div>
+                          )}
+                        </div>
+                        <span className="text-aqs-secondary">
+                          {h.verificationStatus} · {new Date(h.submittedAt).toLocaleString()}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
 

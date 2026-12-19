@@ -161,11 +161,13 @@ function IssueDetailPage() {
                   { key: 'OPEN', label: 'Leak Reported', icon: '💧', stageClass: 'stage-open' },
                   { key: 'TRIAGED', label: 'Verification', icon: '🔍', stageClass: 'stage-triaged' },
                   { key: 'ASSIGNED', label: 'Assigned', icon: '🔧', stageClass: 'stage-assigned' },
-                  { key: 'IN_PROGRESS', label: 'Repairing', icon: '🚰', stageClass: 'stage-repairing' },
-                  { key: 'RESOLVED', label: 'Sealed', icon: '✅', stageClass: 'stage-sealed' }
+                  { key: 'IN_PROGRESS', label: issue.status === 'REWORK_REQUIRED' ? 'Rework' : 'Repairing', icon: '🚰', stageClass: 'stage-repairing' },
+                  { key: 'PENDING_VERIFICATION', label: 'Pending Review', icon: '🛡️', stageClass: 'stage-triaged' },
+                  { key: 'RESOLVED', label: 'Resolved', icon: '✅', stageClass: 'stage-sealed' }
                 ].map((step) => {
-                  const order = ['OPEN', 'TRIAGED', 'ASSIGNED', 'ACCEPTED', 'INSPECTING', 'IN_PROGRESS', 'RESOLVED']
-                  const currentIdx = order.indexOf(issue.status)
+                  const order = ['OPEN', 'TRIAGED', 'ASSIGNED', 'ACCEPTED', 'INSPECTING', 'IN_PROGRESS', 'PENDING_VERIFICATION', 'RESOLVED']
+                  const effectiveStatus = issue.status === 'REWORK_REQUIRED' ? 'IN_PROGRESS' : issue.status
+                  const currentIdx = order.indexOf(effectiveStatus)
                   const stepIdx = order.indexOf(step.key)
                   const isDone = currentIdx > stepIdx || (issue.status === 'RESOLVED' && step.key === 'RESOLVED')
                   const isCurrent = !isDone && currentIdx >= stepIdx && currentIdx !== -1
@@ -183,6 +185,18 @@ function IssueDetailPage() {
               </div>
             )}
 
+            {issue.status === 'PENDING_VERIFICATION' && (
+              <Alert variant="warning" className="py-2 small mb-3">
+                <strong>Pending Coordinator Verification:</strong> Technician submitted repair photos. The coordinator is verifying the work before marking it resolved and enabling feedback.
+              </Alert>
+            )}
+
+            {issue.status === 'REWORK_REQUIRED' && (
+              <Alert variant="danger" className="py-2 small mb-3">
+                <strong>Rework In Progress:</strong> The coordinator requested technician corrections before marking this repair resolved. Feedback remains disabled until approval.
+              </Alert>
+            )}
+
             {issue.media?.length > 0 && (
               <div className="mt-3 d-flex gap-2 flex-wrap">
                 {issue.media.map((m) => (
@@ -198,14 +212,32 @@ function IssueDetailPage() {
 
           {issue.resolution && (
             <Card className="mb-4">
-              <h2 className="h5 fw-semibold mb-3">Repair Resolution</h2>
+              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <h2 className="h5 fw-semibold mb-0">
+                  {issue.status === 'RESOLVED' ? 'Verified Repair Resolution' : 'Submitted Repair Evidence'}
+                </h2>
+                <StatusBadge status={issue.status} />
+              </div>
               <p className="mb-1">
                 <strong>Repair Notes:</strong> {issue.resolution.repairNotes}
               </p>
               <div className="small text-muted mb-3">
-                Completed: {new Date(issue.resolution.resolvedAt).toLocaleString()}
+                Submitted: {new Date(issue.resolution.resolvedAt).toLocaleString()}
+                {issue.resolution.verifiedAt &&
+                  ` · Verified by ${issue.resolution.verifiedByCoordinatorName || 'Coordinator'}: ${new Date(issue.resolution.verifiedAt).toLocaleString()}`}
               </div>
-              <ProtectedPhoto url={issue.resolution.evidenceUrl} />
+              <div className="row g-3">
+                {issue.resolution.beforeEvidenceUrl && (
+                  <div className="col-sm-6">
+                    <div className="small fw-semibold text-muted mb-1">Before Repair</div>
+                    <ProtectedPhoto url={issue.resolution.beforeEvidenceUrl} />
+                  </div>
+                )}
+                <div className={issue.resolution.beforeEvidenceUrl ? 'col-sm-6' : 'col-12'}>
+                  <div className="small fw-semibold text-muted mb-1">After Repair</div>
+                  <ProtectedPhoto url={issue.resolution.evidenceUrl} />
+                </div>
+              </div>
             </Card>
           )}
 
