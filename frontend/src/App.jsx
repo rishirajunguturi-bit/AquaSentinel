@@ -24,8 +24,7 @@ import {
 import {
   AnalyticsMapPage,
   DuplicateDetectionPage,
-  TechnicianDispatchPage,
-  WorkflowAutomationPage
+  TechnicianDispatchPage
 } from './pages/CoordinatorConsolePages.jsx'
 
 function App() {
@@ -112,14 +111,6 @@ function App() {
           element={
             <ProtectedRoute allowedRoles={['COORDINATOR']} requireProfileComplete>
               <AnalyticsMapPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/coordinator/automation"
-          element={
-            <ProtectedRoute allowedRoles={['COORDINATOR']} requireProfileComplete>
-              <WorkflowAutomationPage />
             </ProtectedRoute>
           }
         />

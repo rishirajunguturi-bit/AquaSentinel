@@ -439,12 +439,6 @@ function CoordinatorIssueDetailPage() {
                       </span>
                     )}
                   </div>
-                  {issue.mlModelVersion && (
-                    <div className="small text-aqs-secondary mt-1">
-                      Model: <code>{issue.mlModelVersion}</code>
-                      {issue.mlManualReviewRequired && ' · Flagged for manual coordinator verification'}
-                    </div>
-                  )}
 
                   <div className="mt-2 pt-2 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div className="small">
@@ -632,9 +626,6 @@ function CoordinatorIssueDetailPage() {
                     >
                       Apply Suggestion ({formatEnum(issue.suggestedPriority.priority)})
                     </Button>
-                    {issue.severityModelNote && (
-                      <div className="small text-aqs-secondary mt-2">{issue.severityModelNote}</div>
-                    )}
                   </div>
                 )}
 

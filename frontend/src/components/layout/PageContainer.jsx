@@ -6,7 +6,6 @@ import {
   IconBell,
   IconChart,
   IconCopy,
-  IconCpu,
   IconDrop,
   IconFileText,
   IconGrid,
@@ -135,8 +134,7 @@ function PageContainer({
     { to: '/coordinator', label: 'Overview & Issues', icon: <IconGrid /> },
     { to: '/coordinator/duplicates', label: 'Duplicate Detection', icon: <IconCopy /> },
     { to: '/coordinator/dispatch', label: 'Technician Dispatch', icon: <IconWrench /> },
-    { to: '/coordinator/analytics', label: 'Analytics & Map', icon: <IconChart /> },
-    { to: '/coordinator/automation', label: 'Workflow Automation', icon: <IconCpu /> }
+    { to: '/coordinator/analytics', label: 'Analytics & Map', icon: <IconChart /> }
   ]
   if (isPrimaryCoordinator) {
     coordinatorNavItems.push({
