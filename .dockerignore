@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+frontend
+ml-service
+backend/target
+backend/uploads
+backend/src/main/resources/application.properties
+documentation
+*.log
