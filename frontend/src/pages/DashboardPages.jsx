@@ -605,6 +605,22 @@ export function CoordinatorDashboard() {
                               ML Verified
                             </span>
                           )}
+                          {issue.aiAutoAssigned && (
+                            <span
+                              className="aqs-pill aqs-pill-primary"
+                              title={issue.aiWorkflowSummary || 'Automatically dispatched by AI + rule engine'}
+                            >
+                              Auto-Assigned
+                            </span>
+                          )}
+                          {issue.aiEscalated && (
+                            <span
+                              className="aqs-pill aqs-pill-critical"
+                              title={issue.aiWorkflowSummary || 'Escalated — no available technician'}
+                            >
+                              Escalated
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="pe-4 text-end">

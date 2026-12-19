@@ -220,15 +220,24 @@ function CoordinatorIssueDetailPage() {
     setError(null)
     setSuccess(null)
     try {
-      await axiosClient.patch(`/api/issues/${id}/triage`, {
-        priority,
-        note: triageNote || undefined
-      })
+      const isInitialTriage = issue.status === 'OPEN' || issue.status === 'REOPENED'
+      if (isInitialTriage) {
+        await axiosClient.patch(`/api/issues/${id}/triage`, {
+          priority,
+          note: triageNote || undefined
+        })
+        setSuccess(`Issue triaged with priority ${priority}.`)
+      } else {
+        await axiosClient.patch(`/api/issues/${id}/override-priority`, {
+          priority,
+          note: triageNote || undefined
+        })
+        setSuccess(`Supervisor updated priority to ${priority}.`)
+      }
       setTriageNote('')
-      setSuccess(`Issue triaged with priority ${priority}.`)
       loadData()
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to triage issue')
+      setError(err.response?.data?.message || 'Failed to update priority')
     }
   }
 
@@ -256,11 +265,19 @@ function CoordinatorIssueDetailPage() {
     setError(null)
     setSuccess(null)
     try {
-      await axiosClient.post(`/api/issues/${id}/assignments`, {
-        technicianId: Number(technicianId),
-        dueAt: new Date(dueAt).toISOString()
-      })
-      setSuccess('Technician assigned successfully.')
+      if (issue?.activeAssignment) {
+        await axiosClient.post(`/api/issues/${id}/reassign`, {
+          technicianId: Number(technicianId),
+          dueAt: new Date(dueAt).toISOString()
+        })
+        setSuccess('Supervisor reassigned technician successfully.')
+      } else {
+        await axiosClient.post(`/api/issues/${id}/assignments`, {
+          technicianId: Number(technicianId),
+          dueAt: new Date(dueAt).toISOString()
+        })
+        setSuccess('Technician assigned successfully.')
+      }
       loadData()
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to assign technician')
@@ -314,14 +331,13 @@ function CoordinatorIssueDetailPage() {
   }
 
   const isConfirmedFake = issue?.mlModerationStatus === 'CONFIRMED_FAKE'
-  const canTriagePriority =
-    issue && !isConfirmedFake && (issue.status === 'OPEN' || issue.status === 'REOPENED')
+  const isTerminal = issue && (issue.status === 'RESOLVED' || issue.status === 'DUPLICATE')
+  const canTriagePriority = issue && !isConfirmedFake && !isTerminal
   const canMarkDuplicate =
     issue &&
     !isConfirmedFake &&
     (issue.status === 'OPEN' || issue.status === 'TRIAGED' || issue.status === 'REOPENED')
-  const canAssign =
-    issue && !isConfirmedFake && issue.status === 'TRIAGED' && issue.priority && !issue.activeAssignment
+  const canAssign = issue && !isConfirmedFake && !isTerminal && (issue.priority || issue.activeAssignment)
 
   const { matched: localTechnicians, allSorted: allTechnicians, hasLocalFilter } = useMemo(
     () => filterAndSortTechnicians(technicians, issue),
@@ -514,6 +530,16 @@ function CoordinatorIssueDetailPage() {
                 </div>
               )}
 
+              {issue.aiWorkflowSummary && (
+                <Alert
+                  variant={issue.aiEscalated ? 'danger' : 'info'}
+                  className="mb-3 py-2 small"
+                >
+                  <strong>{issue.aiEscalated ? 'Escalation Notice:' : issue.aiAutoAssigned ? 'Automated Dispatch:' : 'Workflow Decision:'}</strong>{' '}
+                  {issue.aiWorkflowSummary}
+                </Alert>
+              )}
+
               {issue.activeAssignment && (
                 <div
                   className="p-3 rounded small mb-3"
@@ -632,7 +658,9 @@ function CoordinatorIssueDetailPage() {
                     onChange={(e) => setTriageNote(e.target.value)}
                   />
                   <Button type="submit" className="w-100">
-                    Set Priority
+                    {issue.status === 'OPEN' || issue.status === 'REOPENED'
+                      ? 'Set Priority'
+                      : 'Override AI / Set Priority'}
                   </Button>
                 </form>
               </Card>
@@ -687,7 +715,9 @@ function CoordinatorIssueDetailPage() {
 
             {canAssign && (
               <Card>
-                <h2 className="h6 fw-bold mb-3">Assign Technician</h2>
+                <h2 className="h6 fw-bold mb-3">
+                  {issue.activeAssignment ? 'Reassign Technician (Supervisor)' : 'Assign Technician'}
+                </h2>
                 <form onSubmit={handleAssign}>
                   <Input
                     label="Technician"
@@ -720,7 +750,7 @@ function CoordinatorIssueDetailPage() {
                     ]}
                   />
                   <Button type="submit" className="w-100">
-                    Assign Technician
+                    {issue.activeAssignment ? 'Reassign Technician' : 'Assign Technician'}
                   </Button>
                 </form>
               </Card>

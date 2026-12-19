@@ -91,6 +91,15 @@ public class WaterIssue {
     @Column(name = "ml_moderation_note", length = 500)
     private String mlModerationNote;
 
+    @Column(name = "ai_auto_assigned")
+    private Boolean aiAutoAssigned = false;
+
+    @Column(name = "ai_escalated")
+    private Boolean aiEscalated = false;
+
+    @Column(name = "ai_workflow_summary", length = 500)
+    private String aiWorkflowSummary;
+
     @Version
     private Long version;
 
@@ -160,4 +169,10 @@ public class WaterIssue {
     public void setMlModeratedAt(Instant mlModeratedAt) { this.mlModeratedAt = mlModeratedAt; }
     public String getMlModerationNote() { return mlModerationNote; }
     public void setMlModerationNote(String mlModerationNote) { this.mlModerationNote = mlModerationNote; }
+    public boolean isAiAutoAssigned() { return Boolean.TRUE.equals(aiAutoAssigned); }
+    public void setAiAutoAssigned(Boolean aiAutoAssigned) { this.aiAutoAssigned = Boolean.TRUE.equals(aiAutoAssigned); }
+    public boolean isAiEscalated() { return Boolean.TRUE.equals(aiEscalated); }
+    public void setAiEscalated(Boolean aiEscalated) { this.aiEscalated = Boolean.TRUE.equals(aiEscalated); }
+    public String getAiWorkflowSummary() { return aiWorkflowSummary; }
+    public void setAiWorkflowSummary(String aiWorkflowSummary) { this.aiWorkflowSummary = aiWorkflowSummary; }
 }

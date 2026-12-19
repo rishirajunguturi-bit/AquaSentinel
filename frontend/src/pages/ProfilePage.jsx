@@ -20,7 +20,7 @@ function roleHomePath(role) {
 }
 
 function ProfilePage() {
-  const { user, saveAuth } = useAuth()
+  const { user, avatarSrc, syncAvatarUrl, clearAvatar, saveAuth } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const isOnboarding = searchParams.get('onboarding') === '1'
@@ -29,8 +29,6 @@ function ProfilePage() {
   const [baseAddress, setBaseAddress] = useState('')
   const [baseLat, setBaseLat] = useState(null)
   const [baseLng, setBaseLng] = useState(null)
-  const [avatarUrl, setAvatarUrl] = useState(null)
-  const [avatarSrc, setAvatarSrc] = useState(null)
   const [profileMeta, setProfileMeta] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -47,7 +45,7 @@ function ProfilePage() {
       setBaseAddress(res.data.baseAddress || '')
       setBaseLat(res.data.baseLat ?? null)
       setBaseLng(res.data.baseLng ?? null)
-      setAvatarUrl(res.data.avatarUrl || null)
+      syncAvatarUrl(res.data.avatarUrl || null)
       setProfileMeta(res.data)
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load profile')
@@ -59,29 +57,6 @@ function ProfilePage() {
   useEffect(() => {
     loadProfile()
   }, [])
-
-  useEffect(() => {
-    if (!avatarUrl) {
-      setAvatarSrc(null)
-      return
-    }
-    let active = true
-    let objectUrl = null
-    async function loadAvatar() {
-      try {
-        const res = await axiosClient.get(avatarUrl, { responseType: 'blob' })
-        objectUrl = URL.createObjectURL(res.data)
-        if (active) setAvatarSrc(objectUrl)
-      } catch {
-        if (active) setAvatarSrc(null)
-      }
-    }
-    loadAvatar()
-    return () => {
-      active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [avatarUrl])
 
   async function handleSave(e) {
     e.preventDefault()
@@ -149,7 +124,7 @@ function ProfilePage() {
       const res = await axiosClient.post('/api/users/me/profile/avatar', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       })
-      setAvatarUrl(res.data.avatarUrl)
+      await syncAvatarUrl(res.data.avatarUrl, true)
       setSuccess('Profile picture updated.')
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to upload profile picture')
@@ -199,6 +174,8 @@ function ProfilePage() {
                     <img
                       src={avatarSrc}
                       alt="Profile"
+                      decoding="sync"
+                      onError={clearAvatar}
                       className="rounded-circle border"
                       style={{ width: '72px', height: '72px', objectFit: 'cover' }}
                     />

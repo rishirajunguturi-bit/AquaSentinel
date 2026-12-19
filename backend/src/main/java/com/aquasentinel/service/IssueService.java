@@ -29,6 +29,7 @@ public class IssueService {
     private final NotificationService notificationService;
     private LeakMlAnalyzer leakMlAnalyzer;
     private CoordinatorService coordinatorService;
+    private AutomatedWorkflowService automatedWorkflowService;
 
     public IssueService(
             WaterIssueRepository issueRepository,
@@ -51,6 +52,24 @@ public class IssueService {
         this.notificationService = notificationService;
     }
 
+    public IssueService(
+            WaterIssueRepository issueRepository,
+            IssueMediaRepository mediaRepository,
+            IssueEventRepository eventRepository,
+            FeedbackRepository feedbackRepository,
+            WorkOrderRepository workOrderRepository,
+            ResolutionRepository resolutionRepository,
+            UserRepository userRepository,
+            FileStorageService fileStorageService,
+            NotificationService notificationService,
+            LeakMlAnalyzer leakMlAnalyzer,
+            CoordinatorService coordinatorService) {
+        this(issueRepository, mediaRepository, eventRepository, feedbackRepository,
+                workOrderRepository, resolutionRepository, userRepository, fileStorageService, notificationService);
+        this.leakMlAnalyzer = leakMlAnalyzer;
+        this.coordinatorService = coordinatorService;
+    }
+
     @Autowired
     public IssueService(
             WaterIssueRepository issueRepository,
@@ -63,11 +82,12 @@ public class IssueService {
             FileStorageService fileStorageService,
             NotificationService notificationService,
             @Autowired(required = false) LeakMlAnalyzer leakMlAnalyzer,
-            @Autowired(required = false) CoordinatorService coordinatorService) {
+            @Autowired(required = false) CoordinatorService coordinatorService,
+            @Autowired(required = false) AutomatedWorkflowService automatedWorkflowService) {
         this(issueRepository, mediaRepository, eventRepository, feedbackRepository,
-                workOrderRepository, resolutionRepository, userRepository, fileStorageService, notificationService);
-        this.leakMlAnalyzer = leakMlAnalyzer;
-        this.coordinatorService = coordinatorService;
+                workOrderRepository, resolutionRepository, userRepository, fileStorageService,
+                notificationService, leakMlAnalyzer, coordinatorService);
+        this.automatedWorkflowService = automatedWorkflowService;
     }
 
     public Long getUserIdByEmail(String email) {
@@ -159,21 +179,38 @@ public class IssueService {
                 mlEvent.setNote(mlNote);
                 eventRepository.save(mlEvent);
 
-                if (ml.manualReviewRequired()) {
-                    notifyMatchingCoordinators(
-                            issue,
-                            "Issue #" + issue.getId() + " photo flagged as " + ml.verificationStatus()
-                                    + " (" + confidencePct + "%) — coordinator verification required before any strike.",
-                            "ML_REVIEW",
-                            "NEGATIVE".equals(ml.verificationStatus()) ? NotificationPriority.URGENT : NotificationPriority.HIGH
-                    );
+                if (automatedWorkflowService != null) {
+                    automatedWorkflowService.processSubmissionAfterMl(issue, ml, reporterId);
+                } else {
+                    if (ml.manualReviewRequired()) {
+                        notifyMatchingCoordinators(
+                                issue,
+                                "Issue #" + issue.getId() + " photo flagged as " + ml.verificationStatus()
+                                        + " (" + confidencePct + "%) — coordinator verification required before any strike.",
+                                "ML_REVIEW",
+                                "NEGATIVE".equals(ml.verificationStatus()) ? NotificationPriority.URGENT : NotificationPriority.HIGH
+                        );
+                    }
+                    if (coordinatorService != null) {
+                        List<DuplicateCandidateResponse> dupes = coordinatorService.getDuplicateCandidates(issue.getId());
+                        if (!dupes.isEmpty()) {
+                            DuplicateCandidateResponse top = dupes.get(0);
+                            notifyMatchingCoordinators(
+                                    issue,
+                                    String.format("Possible duplicate detected: Issue #%d matches #%d (%s).",
+                                            issue.getId(), top.id(), top.matchReason()),
+                                    "DUPLICATE_ALERT",
+                                    NotificationPriority.HIGH
+                            );
+                        }
+                    }
                 }
             } catch (Exception ignored) {
                 // Storage already succeeded; ML error must not block issue evidence upload
             }
         }
 
-        if (coordinatorService != null) {
+        if (leakMlAnalyzer == null && coordinatorService != null) {
             try {
                 List<DuplicateCandidateResponse> dupes = coordinatorService.getDuplicateCandidates(issue.getId());
                 if (!dupes.isEmpty()) {
@@ -392,7 +429,10 @@ public class IssueService {
                 issue.getMlModerationStatus(),
                 issue.getMlModerationNote(),
                 reporterViolations,
-                reporterStatus
+                reporterStatus,
+                issue.isAiAutoAssigned(),
+                issue.isAiEscalated(),
+                issue.getAiWorkflowSummary()
         );
     }
 }

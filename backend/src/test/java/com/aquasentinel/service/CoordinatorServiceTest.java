@@ -155,7 +155,7 @@ class CoordinatorServiceTest {
         assertEquals("ASSIGNED", res.status());
         assertEquals(1L, res.assignedBy());
         verify(eventRepository).save(any(IssueEvent.class));
-        verify(notificationRepository).save(any(Notification.class));
+        verify(notificationRepository, times(2)).save(any(Notification.class));
     }
 
     @Test

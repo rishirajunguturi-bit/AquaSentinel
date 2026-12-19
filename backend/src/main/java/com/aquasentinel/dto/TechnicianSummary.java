@@ -8,5 +8,11 @@ public record TechnicianSummary(
         String baseAddress,
         BigDecimal baseLat,
         BigDecimal baseLng,
-        boolean blocked
-) {}
+        boolean blocked,
+        long activeWorkload,
+        String accountStatus
+) {
+    public TechnicianSummary(Long id, String name, String baseAddress, BigDecimal baseLat, BigDecimal baseLng, boolean blocked) {
+        this(id, name, baseAddress, baseLat, baseLng, blocked, 0L, "ACTIVE");
+    }
+}

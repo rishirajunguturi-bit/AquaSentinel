@@ -7,6 +7,7 @@ import com.aquasentinel.repository.*;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -19,7 +20,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class CoordinatorService {
@@ -38,6 +41,7 @@ public class CoordinatorService {
     private final NotificationService notificationService;
     private LeakMlAnalyzer leakMlAnalyzer;
     private UserWarningRepository userWarningRepository;
+    private AutomatedWorkflowService automatedWorkflowService;
 
     @Value("${app.duplicate.radius-meters:30}")
     private double duplicateRadiusMeters = 30.0;
@@ -83,6 +87,11 @@ public class CoordinatorService {
             @Autowired(required = false) UserWarningRepository userWarningRepository) {
         this(issueRepository, eventRepository, workOrderRepository, userRepository, notificationService, leakMlAnalyzer);
         this.userWarningRepository = userWarningRepository;
+    }
+
+    @Autowired(required = false)
+    public void setAutomatedWorkflowService(@Lazy AutomatedWorkflowService automatedWorkflowService) {
+        this.automatedWorkflowService = automatedWorkflowService;
     }
 
     public Page<IssueResponse> listIssues(
@@ -154,9 +163,17 @@ public class CoordinatorService {
     public List<TechnicianSummary> listTechnicians(String coordinatorEmail) {
         User caller = coordinatorEmail != null ? getCoordinatorByEmail(coordinatorEmail) : null;
         return userRepository.findByRole(Role.TECHNICIAN).stream()
+                .filter(u -> u.getAccountStatus() == AccountStatus.ACTIVE)
                 .filter(u -> caller == null || RegionScopeHelper.matchesAddressText(caller, u.getBaseAddress()))
                 .map(u -> new TechnicianSummary(
-                        u.getId(), u.getName(), u.getBaseAddress(), u.getBaseLat(), u.getBaseLng(), u.isAssignmentBlocked()))
+                        u.getId(),
+                        u.getName(),
+                        u.getBaseAddress(),
+                        u.getBaseLat(),
+                        u.getBaseLng(),
+                        u.isAssignmentBlocked(),
+                        workOrderRepository.countByTechnicianIdAndStatusIn(u.getId(), ACTIVE_WORK_ORDER_STATUSES),
+                        u.getAccountStatus().name()))
                 .toList();
     }
 
@@ -356,6 +373,10 @@ public class CoordinatorService {
                 "Assigned to technician " + technician.getName());
         notificationService.notifyUser(savedIssue.getReporterId(),
                 "Issue #" + savedIssue.getId() + " was assigned to a technician.");
+        notificationService.notifyUser(technician.getId(),
+                "You were assigned Work Order #" + savedWo.getId() + " for Issue #" + savedIssue.getId() + ".");
+        savedIssue.setAiEscalated(false);
+        issueRepository.save(savedIssue);
 
         return new WorkOrderResponse(
                 savedWo.getId(),
@@ -366,6 +387,169 @@ public class CoordinatorService {
                 savedWo.getStatus().name(),
                 savedWo.getCreatedAt()
         );
+    }
+
+    /**
+     * Supervisor control: override AI-assigned or triaged priority/severity at any non-terminal stage.
+     */
+    @Transactional
+    public IssueResponse overridePriority(Long issueId, TriageRequest req, String coordinatorEmail) {
+        User coordinator = getCoordinatorByEmail(coordinatorEmail);
+        ProfileCompletionHelper.assertComplete(coordinator);
+        WaterIssue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+        RegionScopeHelper.assertCanManageIssue(coordinator, issue);
+
+        if (req.getPriority() == null) {
+            throw new UnprocessableEntityException("Priority is required to override severity");
+        }
+        if (issue.getStatus() == IssueStatus.RESOLVED || issue.getStatus() == IssueStatus.DUPLICATE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Cannot override priority on a RESOLVED or DUPLICATE issue");
+        }
+        if ("CONFIRMED_FAKE".equals(issue.getMlModerationStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Issue was confirmed fake");
+        }
+
+        Priority previous = issue.getPriority();
+        IssueStatus oldStatus = issue.getStatus();
+        issue.setPriority(req.getPriority());
+        if (oldStatus == IssueStatus.OPEN || oldStatus == IssueStatus.REOPENED) {
+            issue.setStatus(IssueStatus.TRIAGED);
+        }
+        WaterIssue saved = issueRepository.save(issue);
+
+        String note = req.getNote() != null && !req.getNote().isBlank()
+                ? "Supervisor priority override (" + previous + " -> " + req.getPriority() + "): " + req.getNote().trim()
+                : "Supervisor overrode priority from " + (previous != null ? previous : "Untriaged") + " to " + req.getPriority();
+        saveEvent(saved, coordinator.getId(), oldStatus, saved.getStatus(), note);
+        notificationService.notifyUser(saved.getReporterId(),
+                "Coordinator updated Issue #" + saved.getId() + " priority to " + req.getPriority() + ".");
+
+        workOrderRepository.findFirstByIssueIdOrderByCreatedAtDesc(saved.getId()).ifPresent(wo -> {
+            if (ACTIVE_WORK_ORDER_STATUSES.contains(wo.getStatus())) {
+                notificationService.notifyUser(wo.getTechnicianId(),
+                        "Supervisor updated Issue #" + saved.getId() + " priority to " + req.getPriority() + ".",
+                        "PRIORITY_OVERRIDE",
+                        req.getPriority() == Priority.CRITICAL ? NotificationPriority.URGENT : NotificationPriority.HIGH);
+            }
+        });
+
+        return toIssueResponse(saved);
+    }
+
+    /**
+     * Supervisor control: reassign an automatically or manually dispatched issue to another technician.
+     */
+    @Transactional
+    public WorkOrderResponse reassignTechnician(Long issueId, AssignRequest req, String coordinatorEmail) {
+        User coordinator = getCoordinatorByEmail(coordinatorEmail);
+        ProfileCompletionHelper.assertComplete(coordinator);
+        WaterIssue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue not found"));
+        RegionScopeHelper.assertCanManageIssue(coordinator, issue);
+
+        if (issue.getStatus() == IssueStatus.RESOLVED || issue.getStatus() == IssueStatus.DUPLICATE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Cannot reassign a RESOLVED or DUPLICATE issue");
+        }
+        if ("CONFIRMED_FAKE".equals(issue.getMlModerationStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Issue was confirmed fake");
+        }
+        if (issue.getPriority() == null) {
+            issue.setPriority(Priority.valueOf(TriageSuggestionHelper.suggestPriority(issue, leakMlAnalyzer).priority()));
+        }
+
+        User newTech = userRepository.findById(req.getTechnicianId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Technician not found"));
+        if (newTech.getRole() != Role.TECHNICIAN || newTech.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new UnprocessableEntityException("Target user must be an ACTIVE TECHNICIAN");
+        }
+        if (newTech.isAssignmentBlocked()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Technician is blocked due to an overdue escalated work order");
+        }
+
+        WorkOrder activeWo = workOrderRepository.findFirstByIssueIdOrderByCreatedAtDesc(issueId).orElse(null);
+        Long previousTechId = activeWo != null ? activeWo.getTechnicianId() : null;
+        IssueStatus oldStatus = issue.getStatus();
+
+        WorkOrder woToSave = (activeWo != null && ACTIVE_WORK_ORDER_STATUSES.contains(activeWo.getStatus()))
+                ? activeWo
+                : new WorkOrder();
+        woToSave.setIssue(issue);
+        woToSave.setTechnicianId(newTech.getId());
+        woToSave.setAssignedBy(coordinator.getId());
+        woToSave.setDueAt(req.getDueAt());
+        woToSave.setStatus(IssueStatus.ASSIGNED);
+        WorkOrder savedWo = workOrderRepository.save(woToSave);
+
+        issue.setStatus(IssueStatus.ASSIGNED);
+        issue.setAiAutoAssigned(false);
+        issue.setAiEscalated(false);
+        issue.setAiWorkflowSummary("Supervisor assigned/reassigned to " + newTech.getName());
+        WaterIssue savedIssue = issueRepository.save(issue);
+
+        String eventNote = previousTechId != null && !previousTechId.equals(newTech.getId())
+                ? "Supervisor reassigned work order #" + savedWo.getId() + " to technician " + newTech.getName()
+                : "Supervisor assigned work order #" + savedWo.getId() + " to technician " + newTech.getName();
+        saveEvent(savedIssue, coordinator.getId(), oldStatus, IssueStatus.ASSIGNED, eventNote);
+
+        if (previousTechId != null && !previousTechId.equals(newTech.getId())) {
+            notificationService.notifyUser(previousTechId,
+                    "Work Order #" + savedWo.getId() + " for Issue #" + savedIssue.getId() + " was reassigned by supervisor.");
+        }
+        notificationService.notifyUser(newTech.getId(),
+                "Supervisor assigned Work Order #" + savedWo.getId() + " for Issue #" + savedIssue.getId()
+                        + " (" + savedIssue.getPriority() + " priority).",
+                "SUPERVISOR_ASSIGNED",
+                NotificationPriority.HIGH);
+        notificationService.notifyUser(savedIssue.getReporterId(),
+                "Issue #" + savedIssue.getId() + " is now assigned to technician " + newTech.getName() + ".");
+
+        return new WorkOrderResponse(
+                savedWo.getId(),
+                savedIssue.getId(),
+                savedWo.getTechnicianId(),
+                savedWo.getAssignedBy(),
+                savedWo.getDueAt(),
+                savedWo.getStatus().name(),
+                savedWo.getCreatedAt()
+        );
+    }
+
+    public Map<String, Object> getAutomationOverview(String coordinatorEmail) {
+        User caller = getCoordinatorByEmail(coordinatorEmail);
+        List<WaterIssue> scoped = issueRepository.findAll().stream()
+                .filter(i -> RegionScopeHelper.matchesIssueRegion(caller, i))
+                .toList();
+
+        long verifiedCount = scoped.stream().filter(i -> "POSITIVE".equals(i.getMlVerificationStatus())).count();
+        long autoAssignedCount = scoped.stream().filter(WaterIssue::isAiAutoAssigned).count();
+        long escalatedCount = scoped.stream()
+                .filter(i -> i.isAiEscalated() && i.getStatus() != IssueStatus.RESOLVED && i.getStatus() != IssueStatus.DUPLICATE)
+                .count();
+        long pendingMlReviewCount = scoped.stream()
+                .filter(i -> i.isMlManualReviewRequired() || "PENDING_VERIFICATION".equals(i.getMlModerationStatus()))
+                .count();
+        long confirmedFakeCount = scoped.stream().filter(i -> "CONFIRMED_FAKE".equals(i.getMlModerationStatus())).count();
+
+        List<TechnicianSummary> technicians = listTechnicians(coordinatorEmail);
+        long availableTechnicians = technicians.stream()
+                .filter(t -> !t.blocked() && t.activeWorkload() < 5)
+                .count();
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("scopedIssues", scoped.size());
+        res.put("verifiedByMl", verifiedCount);
+        res.put("autoAssigned", autoAssignedCount);
+        res.put("escalated", escalatedCount);
+        res.put("pendingMlReview", pendingMlReviewCount);
+        res.put("confirmedFake", confirmedFakeCount);
+        res.put("availableTechnicians", availableTechnicians);
+        res.put("totalRegionalTechnicians", technicians.size());
+        res.put("modelVersion", leakMlAnalyzer != null ? leakMlAnalyzer.getModelVersion() : "aquasentinel-mobilenetv3-binary-v2");
+        return res;
     }
 
     @Transactional
@@ -411,6 +595,10 @@ public class CoordinatorService {
             WaterIssue saved = issueRepository.save(issue);
             saveEvent(saved, coordinator.getId(), saved.getStatus(), saved.getStatus(),
                     note != null ? "ML Review: Verified genuine (" + note + ")" : "ML Review: Verified genuine leak submission");
+            if (automatedWorkflowService != null) {
+                automatedWorkflowService.executeVerifiedPipeline(saved, coordinator.getId());
+                saved = issueRepository.findById(saved.getId()).orElse(saved);
+            }
             return toIssueResponse(saved);
         }
 
@@ -554,7 +742,10 @@ public class CoordinatorService {
                 issue.getMlModerationStatus(),
                 issue.getMlModerationNote(),
                 reporterViolations,
-                reporterStatus
+                reporterStatus,
+                issue.isAiAutoAssigned(),
+                issue.isAiEscalated(),
+                issue.getAiWorkflowSummary()
         );
     }
 }

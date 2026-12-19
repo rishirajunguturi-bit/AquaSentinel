@@ -79,6 +79,30 @@ public class CoordinatorController {
                 .body(coordinatorService.assignIssue(id, request, authentication.getName()));
     }
 
+    @PatchMapping("/api/issues/{id}/override-priority")
+    @PreAuthorize("hasRole('COORDINATOR')")
+    public ResponseEntity<IssueResponse> overridePriority(
+            @PathVariable Long id,
+            @RequestBody TriageRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(coordinatorService.overridePriority(id, request, authentication.getName()));
+    }
+
+    @PostMapping("/api/issues/{id}/reassign")
+    @PreAuthorize("hasRole('COORDINATOR')")
+    public ResponseEntity<WorkOrderResponse> reassignTechnician(
+            @PathVariable Long id,
+            @Valid @RequestBody AssignRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(coordinatorService.reassignTechnician(id, request, authentication.getName()));
+    }
+
+    @GetMapping("/api/coordinator/automation-status")
+    @PreAuthorize("hasRole('COORDINATOR')")
+    public ResponseEntity<java.util.Map<String, Object>> automationStatus(Authentication authentication) {
+        return ResponseEntity.ok(coordinatorService.getAutomationOverview(authentication.getName()));
+    }
+
     @GetMapping("/api/users/technicians")
     @PreAuthorize("hasRole('COORDINATOR')")
     public ResponseEntity<List<TechnicianSummary>> listTechnicians(Authentication authentication) {

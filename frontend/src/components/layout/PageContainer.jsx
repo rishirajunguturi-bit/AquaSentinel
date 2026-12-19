@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Navbar from './Navbar.jsx'
-import axiosClient from '../../api/axiosClient.js'
 import { useAuth } from '../../context/AuthContext.jsx'
 import {
   IconBell,
@@ -48,13 +47,18 @@ function PageContainer({
   headerRight = null,
   fullBleed = false
 }) {
-  const { user, updateUserProfile, logout } = useAuth()
+  const {
+    user,
+    avatarSrc,
+    unreadCount,
+    sidebarCollapsed,
+    setSidebarCollapsed,
+    refreshNotifications,
+    clearAvatar,
+    logout
+  } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
-  const [avatarSrc, setAvatarSrc] = useState(null)
-  const [unreadCount, setUnreadCount] = useState(0)
-  const [profileMeta, setProfileMeta] = useState(null)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const collapseTimerRef = useRef(null)
 
   useEffect(() => {
@@ -80,67 +84,8 @@ function PageContainer({
 
   useEffect(() => {
     if (!user || fullBleed) return
-    let active = true
-    let objectUrl = null
-
-    async function loadSidebarData() {
-      try {
-        const [profRes, notifRes] = await Promise.all([
-          axiosClient.get('/api/users/me/profile').catch(() => null),
-          axiosClient.get('/api/notifications').catch(() => null)
-        ])
-        if (active && notifRes?.data) {
-          setUnreadCount((notifRes.data || []).filter((n) => !n.read).length)
-        }
-        if (active && profRes?.data) {
-          setProfileMeta(profRes.data)
-          const p = profRes.data
-          const nextComplete =
-            typeof p.profileComplete === 'boolean'
-              ? p.profileComplete
-              : Boolean(p.phone && p.baseAddress)
-          if (
-            Boolean(p.primaryCoordinator) !== Boolean(user?.primaryCoordinator) ||
-            (p.assignedState || null) !== (user?.assignedState || null) ||
-            (p.assignedDistrict || null) !== (user?.assignedDistrict || null) ||
-            (p.violationCount ?? 0) !== (user?.violationCount ?? 0) ||
-            nextComplete !== user?.profileComplete
-          ) {
-            updateUserProfile({ ...p, profileComplete: nextComplete })
-          }
-        }
-        if (active && profRes?.data?.avatarUrl) {
-          const img = await axiosClient.get(profRes.data.avatarUrl, { responseType: 'blob' })
-          objectUrl = URL.createObjectURL(img.data)
-          if (active) setAvatarSrc(objectUrl)
-        } else if (active) {
-          setAvatarSrc(null)
-        }
-      } catch {
-        // Ignore sidebar fetch error
-      }
-    }
-
-    loadSidebarData()
-
-    function handleNotifSync() {
-      axiosClient
-        .get('/api/notifications')
-        .then((res) => {
-          if (active && res?.data) {
-            setUnreadCount((res.data || []).filter((n) => !n.read).length)
-          }
-        })
-        .catch(() => {})
-    }
-    window.addEventListener('notifications-updated', handleNotifSync)
-
-    return () => {
-      active = false
-      window.removeEventListener('notifications-updated', handleNotifSync)
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [user?.id, location.pathname, fullBleed])
+    refreshNotifications()
+  }, [user?.id, location.pathname, fullBleed, refreshNotifications])
 
   const useSidebar =
     !fullBleed &&
@@ -171,12 +116,8 @@ function PageContainer({
     )
   }
 
-  const isPrimaryCoordinator = Boolean(
-    profileMeta?.primaryCoordinator ?? user?.primaryCoordinator
-  )
+  const isPrimaryCoordinator = Boolean(user?.primaryCoordinator)
   const assignedRegionLabel =
-    profileMeta?.assignedDistrict ||
-    profileMeta?.assignedState ||
     user?.assignedDistrict ||
     user?.assignedState ||
     ''
@@ -288,6 +229,8 @@ function PageContainer({
               <img
                 src={avatarSrc}
                 alt={user.name}
+                decoding="sync"
+                onError={clearAvatar}
                 className="rounded-circle"
                 style={{ width: '36px', height: '36px', objectFit: 'cover', flexShrink: 0 }}
               />

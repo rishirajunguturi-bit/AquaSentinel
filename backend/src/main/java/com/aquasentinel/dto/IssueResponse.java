@@ -36,7 +36,10 @@ public record IssueResponse(
         String mlModerationStatus,
         String mlModerationNote,
         int reporterViolationCount,
-        String reporterAccountStatus
+        String reporterAccountStatus,
+        boolean aiAutoAssigned,
+        boolean aiEscalated,
+        String aiWorkflowSummary
 ) {
     public record MediaItem(Long id, String fileUrl, String mediaType, Instant uploadedAt) {}
     public record EventItem(Long id, String oldStatus, String newStatus, String note, Instant createdAt) {}

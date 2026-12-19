@@ -16,4 +16,5 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, Long> {
     Page<WorkOrder> findByTechnicianId(Long technicianId, Pageable pageable);
     Page<WorkOrder> findByTechnicianIdAndStatus(Long technicianId, IssueStatus status, Pageable pageable);
     List<WorkOrder> findByStatusNot(IssueStatus status);
+    long countByTechnicianIdAndStatusIn(Long technicianId, List<IssueStatus> statuses);
 }

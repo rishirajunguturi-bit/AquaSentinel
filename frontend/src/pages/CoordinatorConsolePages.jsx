@@ -318,11 +318,16 @@ export function TechnicianDispatchPage() {
             <Card bodyClassName="p-3">
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <div className="fw-bold">{tech.name}</div>
-                {tech.blocked ? (
-                  <span className="aqs-pill aqs-pill-critical">Blocked</span>
-                ) : (
-                  <span className="aqs-pill aqs-pill-success">Field Tech</span>
-                )}
+                <div className="d-flex align-items-center gap-1">
+                  <span className="aqs-pill aqs-pill-neutral">
+                    {tech.activeWorkload ?? 0} active
+                  </span>
+                  {tech.blocked ? (
+                    <span className="aqs-pill aqs-pill-critical">Blocked</span>
+                  ) : (
+                    <span className="aqs-pill aqs-pill-success">Available</span>
+                  )}
+                </div>
               </div>
               {selectedIssueId ? (
                 <Button
@@ -454,25 +459,105 @@ export function AnalyticsMapPage() {
 }
 
 export function WorkflowAutomationPage() {
+  const [stats, setStats] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    async function loadStats() {
+      try {
+        setLoading(true)
+        const res = await axiosClient.get('/api/coordinator/automation-status')
+        if (active) setStats(res.data)
+      } catch (err) {
+        if (active) setError(err.response?.data?.message || 'Failed to load automation overview')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    loadStats()
+    return () => {
+      active = false
+    }
+  }, [])
+
   return (
     <PageContainer
-      title="Workflow Automation"
-      subtitle="Active server-side rules for duplicate radius and live reporter notifications"
+      title="Intelligent Workflow Automation"
+      subtitle="Live ML verification, severity classification, workload-aware dispatch & escalation"
       headerRight={
         <span className="aqs-pill aqs-pill-success">
-          <IconCpu size={14} /> Rules Active
+          <IconCpu size={14} /> ML + Rule Engine Active
         </span>
       }
     >
+      {error && <Alert variant="danger">{error}</Alert>}
+      {loading && <Loader message="Loading live automation metrics..." />}
+
+      {!loading && stats && (
+        <div className="row g-3 mb-4">
+          <div className="col-6 col-md-3">
+            <div className="aqs-kpi-card">
+              <div className="aqs-section-label mb-1">ML Verified Leaks</div>
+              <div className="fs-2 fw-bold" style={{ color: 'var(--aqs-success-text)' }}>
+                {stats.verifiedByMl ?? 0}
+              </div>
+            </div>
+          </div>
+          <div className="col-6 col-md-3">
+            <div className="aqs-kpi-card">
+              <div className="aqs-section-label mb-1">Auto-Dispatched</div>
+              <div className="fs-2 fw-bold" style={{ color: 'var(--aqs-primary)' }}>
+                {stats.autoAssigned ?? 0}
+              </div>
+            </div>
+          </div>
+          <div className="col-6 col-md-3">
+            <div className="aqs-kpi-card">
+              <div className="aqs-section-label mb-1">Escalated</div>
+              <div className="fs-2 fw-bold" style={{ color: 'var(--aqs-critical)' }}>
+                {stats.escalated ?? 0}
+              </div>
+            </div>
+          </div>
+          <div className="col-6 col-md-3">
+            <div className="aqs-kpi-card">
+              <div className="aqs-section-label mb-1">Pending ML Review</div>
+              <div className="fs-2 fw-bold" style={{ color: 'var(--aqs-warning-text)' }}>
+                {stats.pendingMlReview ?? 0}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="row g-3">
         <div className="col-md-6">
           <Card className="h-100">
             <div className="aqs-section-label mb-2" style={{ color: 'var(--aqs-primary)' }}>
-              Duplicate Detection
+              1. ONNX Leakage Verification &amp; Fake Prevention
             </div>
-            <h2 className="h6 fw-bold mb-2">30-Meter GPS Radius</h2>
+            <h2 className="h6 fw-bold mb-2">
+              Local ONNX Verification ({stats?.modelVersion || 'aquasentinel-mobilenetv3-binary-v2'})
+            </h2>
             <p className="small text-aqs-secondary mb-3">
-              Automatically flags open or triaged issues of the same category within 30 meters for coordinator review.
+              Every uploaded report photo is analyzed immediately. Positive leaks trigger automation; uncertain or negative photos are held for Coordinator verification (with 3-strike ban tracking).
+            </p>
+            <Link to="/coordinator" className="btn btn-aqs-outline btn-sm">
+              Review Flagged Reports
+            </Link>
+          </Card>
+        </div>
+
+        <div className="col-md-6">
+          <Card className="h-100">
+            <div className="aqs-section-label mb-2" style={{ color: 'var(--aqs-primary)' }}>
+              2. Duplicate Detection
+            </div>
+            <h2 className="h6 fw-bold mb-2">30m GPS + 150m Visual Similarity</h2>
+            <p className="small text-aqs-secondary mb-3">
+              Automatically compares active same-category issues by GPS distance and MobileNetV3 embeddings, alerting regional supervisors when matches occur.
             </p>
             <Link to="/coordinator/duplicates" className="btn btn-aqs-outline btn-sm">
               Open Duplicate Detection
@@ -483,14 +568,31 @@ export function WorkflowAutomationPage() {
         <div className="col-md-6">
           <Card className="h-100">
             <div className="aqs-section-label mb-2" style={{ color: 'var(--aqs-primary)' }}>
-              Reporter Updates
+              3. Smart Severity &amp; Auto-Dispatch
             </div>
-            <h2 className="h6 fw-bold mb-2">Live Status Notifications</h2>
+            <h2 className="h6 fw-bold mb-2">
+              Location, Availability &amp; Workload Scoring ({stats?.availableTechnicians ?? 0}/{stats?.totalRegionalTechnicians ?? 0} Available)
+            </h2>
             <p className="small text-aqs-secondary mb-3">
-              Citizens receive automatic notifications when their report is triaged, assigned, in progress, or resolved.
+              Computes Low/Medium/High/Critical priority and automatically assigns the highest-scoring active technician nearby based on distance, active workload, and urgency SLA.
+            </p>
+            <Link to="/coordinator/dispatch" className="btn btn-aqs-outline btn-sm">
+              View Technician Workload
+            </Link>
+          </Card>
+        </div>
+
+        <div className="col-md-6">
+          <Card className="h-100">
+            <div className="aqs-section-label mb-2" style={{ color: 'var(--aqs-primary)' }}>
+              4. Escalation &amp; Supervisor Override
+            </div>
+            <h2 className="h6 fw-bold mb-2">Supervisor Oversight</h2>
+            <p className="small text-aqs-secondary mb-3">
+              When no technician is eligible or available within capacity, incidents escalate automatically to the regional Coordinator &amp; Primary Admin with override and reassignment controls.
             </p>
             <Link to="/coordinator" className="btn btn-aqs-outline btn-sm">
-              Return to Issue Queue
+              Manage Active Queue
             </Link>
           </Card>
         </div>

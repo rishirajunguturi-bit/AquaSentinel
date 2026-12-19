@@ -363,7 +363,9 @@ function ReportIssuePage() {
               </div>
 
               <div className="mb-4">
-                <label className="form-label fw-medium">Photo (optional, JPG/PNG, max 5 MB)</label>
+                <label className="form-label fw-medium">
+                  Photo Evidence (JPG/PNG, max 5 MB — automatically verified by AquaSentinel ML)
+                </label>
                 <input
                   type="file"
                   className="form-control aqua-input"
