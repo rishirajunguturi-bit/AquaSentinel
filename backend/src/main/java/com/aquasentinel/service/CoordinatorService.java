@@ -56,6 +56,9 @@ public class CoordinatorService {
     @Value("${app.ml.visual-duplicate-radius-meters:150}")
     private double visualDuplicateRadiusMeters = 150.0;
 
+    @Value("${app.automation.max-technician-workload:5}")
+    private int maxTechnicianWorkload = 5;
+
     public CoordinatorService(
             WaterIssueRepository issueRepository,
             IssueEventRepository eventRepository,
@@ -167,27 +170,84 @@ public class CoordinatorService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        return issueRepository.findAll(spec, pageable).map(this::toIssueResponse);
+        Page<WaterIssue> page = issueRepository.findAll(spec, pageable);
+        List<Long> reporterIds = page.getContent().stream()
+                .map(WaterIssue::getReporterId)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+        Map<Long, User> reporterMap = new java.util.HashMap<>();
+        if (!reporterIds.isEmpty()) {
+            userRepository.findAllById(reporterIds).forEach(u -> reporterMap.put(u.getId(), u));
+        }
+        return page.map(issue -> toIssueResponse(issue, reporterMap));
     }
 
+    @Transactional(readOnly = true)
     public List<TechnicianSummary> listTechnicians() {
         return listTechnicians(null);
     }
 
+    @Transactional(readOnly = true)
     public List<TechnicianSummary> listTechnicians(String coordinatorEmail) {
         User caller = coordinatorEmail != null ? getCoordinatorByEmail(coordinatorEmail) : null;
-        return userRepository.findByRole(Role.TECHNICIAN).stream()
+        List<User> technicians = userRepository.findByRole(Role.TECHNICIAN).stream()
                 .filter(u -> u.getAccountStatus() == AccountStatus.ACTIVE)
                 .filter(u -> caller == null || RegionScopeHelper.matchesAddressText(caller, u.getBaseAddress()))
-                .map(u -> new TechnicianSummary(
-                        u.getId(),
-                        u.getName(),
-                        u.getBaseAddress(),
-                        u.getBaseLat(),
-                        u.getBaseLng(),
-                        u.isAssignmentBlocked(),
-                        workOrderRepository.countByTechnicianIdAndStatusIn(u.getId(), ACTIVE_WORK_ORDER_STATUSES),
-                        u.getAccountStatus().name()))
+                .toList();
+        if (technicians.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> techIds = technicians.stream().map(User::getId).toList();
+        Map<Long, List<WorkOrder>> pendingByTech = workOrderRepository
+                .findByTechnicianIdInAndStatusInOrderByDueAtAsc(techIds, ACTIVE_WORK_ORDER_STATUSES)
+                .stream()
+                .collect(java.util.stream.Collectors.groupingBy(WorkOrder::getTechnicianId));
+
+        Map<Long, Long> completedCounts = new java.util.HashMap<>();
+        for (Object[] row : workOrderRepository.countGroupedByTechnicianIdInAndStatus(techIds, IssueStatus.RESOLVED)) {
+            if (row != null && row.length >= 2 && row[0] instanceof Long techId && row[1] instanceof Number count) {
+                completedCounts.put(techId, count.longValue());
+            }
+        }
+
+        return technicians.stream()
+                .map(u -> {
+                    List<WorkOrder> pendingOrders = pendingByTech.getOrDefault(u.getId(), List.of());
+                    long completedCount = completedCounts.getOrDefault(u.getId(), 0L);
+                    List<TechnicianSummary.PendingTaskItem> pendingTasks = pendingOrders.stream()
+                            .map(wo -> {
+                                WaterIssue issue = wo.getIssue();
+                                return new TechnicianSummary.PendingTaskItem(
+                                        wo.getId(),
+                                        issue != null ? issue.getId() : null,
+                                        issue != null && issue.getCategory() != null ? issue.getCategory().name() : null,
+                                        issue != null && issue.getPriority() != null ? issue.getPriority().name() : null,
+                                        wo.getStatus() != null ? wo.getStatus().name() : null,
+                                        issue != null ? issue.getAddress() : null,
+                                        issue != null ? issue.getLandmark() : null,
+                                        wo.getDueAt()
+                                );
+                            })
+                            .toList();
+                    return new TechnicianSummary(
+                            u.getId(),
+                            u.getName(),
+                            u.getBaseAddress(),
+                            u.getBaseLat(),
+                            u.getBaseLng(),
+                            u.isAssignmentBlocked(),
+                            pendingOrders.size(),
+                            completedCount,
+                            u.getAccountStatus().name(),
+                            u.getPhone(),
+                            pendingTasks);
+                })
+                .sorted(Comparator.comparing(TechnicianSummary::blocked)
+                        .thenComparingLong(TechnicianSummary::activeWorkload)
+                        .thenComparing(Comparator.comparingLong(TechnicianSummary::completedCount).reversed())
+                        .thenComparing(TechnicianSummary::name, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
                 .toList();
     }
 
@@ -551,7 +611,7 @@ public class CoordinatorService {
 
         List<TechnicianSummary> technicians = listTechnicians(coordinatorEmail);
         long availableTechnicians = technicians.stream()
-                .filter(t -> !t.blocked() && t.activeWorkload() < 5)
+                .filter(t -> !t.blocked() && t.activeWorkload() < maxTechnicianWorkload)
                 .count();
 
         Map<String, Object> res = new LinkedHashMap<>();
@@ -964,7 +1024,14 @@ public class CoordinatorService {
     }
 
     private IssueResponse toIssueResponse(WaterIssue issue) {
-        User reporter = userRepository.findById(issue.getReporterId()).orElse(null);
+        return toIssueResponse(issue, Map.of());
+    }
+
+    private IssueResponse toIssueResponse(WaterIssue issue, Map<Long, User> userCache) {
+        User reporter = userCache.get(issue.getReporterId());
+        if (reporter == null && !userCache.containsKey(issue.getReporterId()) && issue.getReporterId() != null) {
+            reporter = userRepository.findById(issue.getReporterId()).orElse(null);
+        }
         String reporterName = reporter != null ? reporter.getName() : "Unknown";
         int reporterViolations = reporter != null ? reporter.getViolationCount() : 0;
         String reporterStatus = reporter != null ? reporter.getAccountStatus().name() : AccountStatus.ACTIVE.name();

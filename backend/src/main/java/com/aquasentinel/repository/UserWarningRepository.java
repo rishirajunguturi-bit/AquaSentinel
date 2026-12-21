@@ -7,5 +7,6 @@ import java.util.List;
 
 public interface UserWarningRepository extends JpaRepository<UserWarning, Long> {
     List<UserWarning> findByUserIdOrderByCreatedAtDesc(Long userId);
+    List<UserWarning> findByUserIdInOrderByCreatedAtDesc(List<Long> userIds);
     boolean existsByIssueId(Long issueId);
 }

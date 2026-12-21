@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import axiosClient from '../api/axiosClient.js'
+import { useConfirm } from '../context/ConfirmContext.jsx'
 import PageContainer from '../components/layout/PageContainer.jsx'
 import Card from '../components/ui/Card.jsx'
 import StatusBadge from '../components/ui/StatusBadge.jsx'
@@ -8,65 +9,12 @@ import Loader from '../components/ui/Loader.jsx'
 import Alert from '../components/ui/Alert.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import Button from '../components/ui/Button.jsx'
+import ProtectedPhoto from '../components/ui/ProtectedPhoto.jsx'
 import { IconCheckCircle } from '../components/ui/Icons.jsx'
 import { formatEnum, formatIssueId } from '../utils/formatters.js'
 
-function ProtectedEvidencePhoto({ url, label }) {
-  const [src, setSrc] = useState(null)
-  const [loading, setLoading] = useState(Boolean(url))
-  const [failed, setFailed] = useState(false)
-
-  useEffect(() => {
-    if (!url) {
-      setLoading(false)
-      return
-    }
-    let active = true
-    let objectUrl = null
-
-    async function load() {
-      try {
-        setLoading(true)
-        setFailed(false)
-        const res = await axiosClient.get(url, { responseType: 'blob' })
-        objectUrl = URL.createObjectURL(res.data)
-        if (active) setSrc(objectUrl)
-      } catch {
-        if (active) setFailed(true)
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-
-    load()
-    return () => {
-      active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [url])
-
-  return (
-    <div className="border rounded p-2 bg-light h-100 d-flex flex-column">
-      <div className="aqs-section-label mb-2">{label}</div>
-      {!url ? (
-        <div className="text-muted small py-4 text-center">No photo uploaded</div>
-      ) : loading ? (
-        <div className="text-muted small py-4 text-center">Loading photo...</div>
-      ) : failed || !src ? (
-        <div className="text-danger small py-4 text-center">Failed to load photo</div>
-      ) : (
-        <img
-          src={src}
-          alt={label}
-          className="img-fluid rounded border bg-white"
-          style={{ maxHeight: '280px', width: '100%', objectFit: 'contain' }}
-        />
-      )}
-    </div>
-  )
-}
-
 function PendingVerificationsPage() {
+  const confirm = useConfirm()
   const [statusTab, setStatusTab] = useState('PENDING_VERIFICATION')
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
@@ -96,9 +44,12 @@ function PendingVerificationsPage() {
   }, [statusTab])
 
   async function handleApprove(issueId) {
-    if (!window.confirm(`Approve repair work for ${formatIssueId(issueId)} and notify the reporter?`)) {
-      return
-    }
+    const ok = await confirm({
+      title: 'Approve Repair Work',
+      message: `Approve repair work for ${formatIssueId(issueId)} and notify the reporter?`,
+      confirmText: 'Approve & Resolve'
+    })
+    if (!ok) return
     setSubmittingIssueId(issueId)
     setError(null)
     setSuccess(null)
@@ -289,16 +240,30 @@ function PendingVerificationsPage() {
 
                 <div className="row g-3 mb-3">
                   <div className="col-md-6">
-                    <ProtectedEvidencePhoto
-                      url={item.beforePhotoUrl}
-                      label="Before Repair Photo"
-                    />
+                    <div className="border rounded p-2 bg-light h-100 d-flex flex-column">
+                      <div className="aqs-section-label mb-2">Before Repair Photo</div>
+                      <ProtectedPhoto
+                        url={item.beforePhotoUrl}
+                        alt="Before Repair Photo"
+                        label={`${formatIssueId(item.issueId)} — Before Repair Photo`}
+                        maxHeight="280px"
+                        fullWidth
+                        showEmpty
+                      />
+                    </div>
                   </div>
                   <div className="col-md-6">
-                    <ProtectedEvidencePhoto
-                      url={item.afterPhotoUrl}
-                      label="After Repair Photo"
-                    />
+                    <div className="border rounded p-2 bg-light h-100 d-flex flex-column">
+                      <div className="aqs-section-label mb-2">After Repair Photo</div>
+                      <ProtectedPhoto
+                        url={item.afterPhotoUrl}
+                        alt="After Repair Photo"
+                        label={`${formatIssueId(item.issueId)} — After Repair Photo`}
+                        maxHeight="280px"
+                        fullWidth
+                        showEmpty
+                      />
+                    </div>
                   </div>
                 </div>
 

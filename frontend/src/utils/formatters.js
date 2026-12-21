@@ -48,8 +48,9 @@ export function formatIssueId(id) {
 export function formatNotificationMessage(message) {
   if (!message) return ''
   let formatted = message
+    .replace(/\bWork\s+Order\s+#(\d+)/gi, (_, n) => `Work Order #${n}`)
     .replace(/\bIssue\s+#(\d+)/gi, (_, n) => formatIssueId(n))
-    .replace(/#(\d+)/g, (_, n) => formatIssueId(n))
+    .replace(/(?<!Work Order\s)#(\d+)/gi, (_, n) => formatIssueId(n))
   for (const token of ENUM_TOKENS) {
     const regex = new RegExp(`\\b${token}\\b`, 'g')
     formatted = formatted.replace(regex, formatEnum(token))

@@ -3,6 +3,8 @@ package com.aquasentinel.service;
 import com.aquasentinel.dto.*;
 import com.aquasentinel.entity.*;
 import com.aquasentinel.repository.*;
+import com.aquasentinel.security.CustomUserDetailsService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -11,6 +13,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Super Admin operations restricted exclusively to the Primary Coordinator.
@@ -25,6 +29,8 @@ public class AdminService {
     private final NotificationRepository notificationRepository;
     private final PasswordEncoder passwordEncoder;
     private final NotificationService notificationService;
+    @Autowired(required = false)
+    private CustomUserDetailsService userDetailsService;
 
     public AdminService(
             UserRepository userRepository,
@@ -47,7 +53,7 @@ public class AdminService {
         requirePrimaryAdmin(adminEmail);
         String needle = q != null && !q.isBlank() ? q.trim().toLowerCase() : null;
 
-        return userRepository.findAllByOrderByCreatedAtDesc().stream()
+        List<User> matched = userRepository.findAllByOrderByCreatedAtDesc().stream()
                 .filter(u -> role == null || u.getRole() == role)
                 .filter(u -> status == null || u.getAccountStatus() == status)
                 .filter(u -> {
@@ -58,7 +64,17 @@ public class AdminService {
                             + (u.getBaseAddress() != null ? u.getBaseAddress() : "")).toLowerCase();
                     return haystack.contains(needle);
                 })
-                .map(this::toAdminUserResponse)
+                .toList();
+
+        List<Long> userIds = matched.stream().map(User::getId).toList();
+        Map<Long, List<UserWarningResponse>> warningsByUserId = userIds.isEmpty()
+                ? Map.of()
+                : warningRepository.findByUserIdInOrderByCreatedAtDesc(userIds).stream()
+                        .map(AdminService::toWarningResponse)
+                        .collect(Collectors.groupingBy(UserWarningResponse::userId));
+
+        return matched.stream()
+                .map(u -> toAdminUserResponse(u, warningsByUserId.getOrDefault(u.getId(), List.of())))
                 .toList();
     }
 
@@ -140,6 +156,9 @@ public class AdminService {
         }
 
         User saved = userRepository.save(target);
+        if (userDetailsService != null) {
+            userDetailsService.evict(saved.getEmail());
+        }
         String notice = switch (req.accountStatus()) {
             case BANNED -> "Your AquaSentinel account was permanently banned by the Primary Coordinator."
                     + (saved.getStatusReason() != null ? " Reason: " + saved.getStatusReason() : "");
@@ -179,12 +198,19 @@ public class AdminService {
 
         notificationRepository.deleteByUserId(target.getId());
         userRepository.delete(target);
+        if (userDetailsService != null) {
+            userDetailsService.evict(target.getEmail());
+        }
     }
 
     private AdminUserResponse toAdminUserResponse(User u) {
         List<UserWarningResponse> warnings = warningRepository.findByUserIdOrderByCreatedAtDesc(u.getId()).stream()
                 .map(AdminService::toWarningResponse)
                 .toList();
+        return toAdminUserResponse(u, warnings);
+    }
+
+    private AdminUserResponse toAdminUserResponse(User u, List<UserWarningResponse> warnings) {
         return new AdminUserResponse(
                 u.getId(),
                 u.getName(),

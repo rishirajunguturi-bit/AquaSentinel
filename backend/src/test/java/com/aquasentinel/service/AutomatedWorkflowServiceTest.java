@@ -233,4 +233,63 @@ class AutomatedWorkflowServiceTest {
         assertEquals(30L, reassigned.technicianId());
         assertEquals("ASSIGNED", reassigned.status());
     }
+
+    @Test
+    void fiveAreaTechnicians_assignsNewComplaintToLeastPendingTechnician() {
+        ReflectionTestUtils.setField(automatedWorkflowService, "maxTechnicianWorkload", 25);
+
+        WaterIssue issue = issueAt(53L, "Poranki Main Rd", "Poranki",
+                new BigDecimal("16.479000"), new BigDecimal("80.715000"));
+        User primary = userWith(90L, Role.COORDINATOR, "Primary Coord", "Vijayawada", null, null, true);
+
+        // 5 technicians in the same area: 10 complaints each, completed 5, 3, 2, 1, 1 -> pending 5, 7, 8, 9, 9
+        User tech1 = userWith(31L, Role.TECHNICIAN, "Tech 1", "Poranki",
+                new BigDecimal("16.485000"), new BigDecimal("80.720000"), false);
+        User tech2 = userWith(32L, Role.TECHNICIAN, "Tech 2", "Poranki",
+                new BigDecimal("16.480000"), new BigDecimal("80.715000"), false);
+        User tech3 = userWith(33L, Role.TECHNICIAN, "Tech 3", "Poranki",
+                new BigDecimal("16.479500"), new BigDecimal("80.715200"), false);
+        User tech4 = userWith(34L, Role.TECHNICIAN, "Tech 4", "Poranki",
+                new BigDecimal("16.479100"), new BigDecimal("80.715000"), false);
+        User tech5 = userWith(35L, Role.TECHNICIAN, "Tech 5", "Poranki",
+                new BigDecimal("16.479000"), new BigDecimal("80.715000"), false);
+
+        when(issueRepository.findById(53L)).thenReturn(Optional.of(issue));
+        when(issueRepository.findDuplicateBoundingBoxCandidates(any(), eq(53L), anyList(), any(), any(), any(), any()))
+                .thenReturn(List.of());
+        when(userRepository.findByRole(Role.COORDINATOR)).thenReturn(List.of(primary));
+        when(userRepository.findByRole(Role.TECHNICIAN)).thenReturn(List.of(tech5, tech4, tech3, tech2, tech1));
+        when(workOrderRepository.existsByIssueIdAndStatusIn(eq(53L), anyList())).thenReturn(false);
+
+        when(workOrderRepository.countByTechnicianIdAndStatusIn(eq(31L), anyList())).thenReturn(5L);
+        when(workOrderRepository.countByTechnicianIdAndStatusIn(eq(32L), anyList())).thenReturn(7L);
+        when(workOrderRepository.countByTechnicianIdAndStatusIn(eq(33L), anyList())).thenReturn(8L);
+        when(workOrderRepository.countByTechnicianIdAndStatusIn(eq(34L), anyList())).thenReturn(9L);
+        when(workOrderRepository.countByTechnicianIdAndStatusIn(eq(35L), anyList())).thenReturn(9L);
+
+        when(workOrderRepository.countByTechnicianIdAndStatus(31L, IssueStatus.RESOLVED)).thenReturn(5L);
+        when(workOrderRepository.countByTechnicianIdAndStatus(32L, IssueStatus.RESOLVED)).thenReturn(3L);
+        when(workOrderRepository.countByTechnicianIdAndStatus(33L, IssueStatus.RESOLVED)).thenReturn(2L);
+        when(workOrderRepository.countByTechnicianIdAndStatus(34L, IssueStatus.RESOLVED)).thenReturn(1L);
+        when(workOrderRepository.countByTechnicianIdAndStatus(35L, IssueStatus.RESOLVED)).thenReturn(1L);
+
+        when(issueRepository.save(any(WaterIssue.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(workOrderRepository.save(any(WorkOrder.class))).thenAnswer(inv -> {
+            WorkOrder wo = inv.getArgument(0);
+            ReflectionTestUtils.setField(wo, "id", 100L);
+            return wo;
+        });
+
+        MlAnalysisResult ml = new MlAnalysisResult("POSITIVE", 0.90, false,
+                "aquasentinel-mobilenetv3-binary-v2", false, "Binary model", "1.0,0.0");
+
+        automatedWorkflowService.processSubmissionAfterMl(issue, ml, 1L);
+
+        assertEquals(IssueStatus.ASSIGNED, issue.getStatus());
+        assertTrue(issue.isAiAutoAssigned());
+
+        ArgumentCaptor<WorkOrder> woCaptor = ArgumentCaptor.forClass(WorkOrder.class);
+        verify(workOrderRepository).save(woCaptor.capture());
+        assertEquals(31L, woCaptor.getValue().getTechnicianId());
+    }
 }

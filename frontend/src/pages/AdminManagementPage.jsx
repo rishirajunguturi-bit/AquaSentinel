@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import axiosClient from '../api/axiosClient.js'
+import { useConfirm } from '../context/ConfirmContext.jsx'
 import PageContainer from '../components/layout/PageContainer.jsx'
 import Card from '../components/ui/Card.jsx'
 import Input from '../components/ui/Input.jsx'
@@ -9,7 +10,8 @@ import Alert from '../components/ui/Alert.jsx'
 import Loader from '../components/ui/Loader.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import StatusBadge from '../components/ui/StatusBadge.jsx'
-import { IconAlertTriangle, IconCheckCircle, IconCopy, IconShield } from '../components/ui/Icons.jsx'
+import StatusDropdown from '../components/ui/StatusDropdown.jsx'
+import { IconAlertTriangle, IconCheckCircle, IconShield } from '../components/ui/Icons.jsx'
 import { formatEnum, formatIssueId } from '../utils/formatters.js'
 
 const INDIAN_STATES = [
@@ -27,9 +29,9 @@ const INDIAN_STATES = [
 ]
 
 function AdminManagementPage() {
+  const confirm = useConfirm()
   const [activeTab, setActiveTab] = useState('users')
   const [users, setUsers] = useState([])
-  const [invitations, setInvitations] = useState([])
   const [flaggedIssues, setFlaggedIssues] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -39,13 +41,6 @@ function AdminManagementPage() {
   const [roleFilter, setRoleFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
-
-  // Sub-coordinator invite state
-  const [inviteEmail, setInviteEmail] = useState('')
-  const [inviteName, setInviteName] = useState('')
-  const [inviteState, setInviteState] = useState('Andhra Pradesh')
-  const [inviteDistrict, setInviteDistrict] = useState('')
-  const [generatedInviteUrl, setGeneratedInviteUrl] = useState('')
 
   // Direct sub-coordinator create state
   const [subName, setSubName] = useState('')
@@ -65,13 +60,11 @@ function AdminManagementPage() {
     try {
       setLoading(true)
       setError(null)
-      const [usersRes, invitesRes, issuesRes] = await Promise.all([
+      const [usersRes, issuesRes] = await Promise.all([
         axiosClient.get('/api/admin/users'),
-        axiosClient.get('/api/admin/sub-coordinators/invitations'),
         axiosClient.get('/api/issues', { params: { page: 0, size: 100 } })
       ])
       setUsers(usersRes.data || [])
-      setInvitations(invitesRes.data || [])
       const allIssues = issuesRes.data?.content || []
       setFlaggedIssues(
         allIssues.filter(
@@ -124,31 +117,6 @@ function AdminManagementPage() {
     }
   }, [users, subCoordinators])
 
-  async function handleGenerateInvite(e) {
-    e.preventDefault()
-    setError(null)
-    setSuccess(null)
-    setGeneratedInviteUrl('')
-    try {
-      const res = await axiosClient.post('/api/admin/sub-coordinators/invite', {
-        email: inviteEmail,
-        name: inviteName || null,
-        assignedState: inviteState || null,
-        assignedDistrict: inviteDistrict || null,
-        expiresHours: 48
-      })
-      const fullUrl = `${window.location.origin}${res.data.invitePath}`
-      setGeneratedInviteUrl(fullUrl)
-      setInviteEmail('')
-      setInviteName('')
-      setInviteDistrict('')
-      setSuccess(`Single-use Sub-Coordinator invite created for ${res.data.email}.`)
-      loadAll()
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to create coordinator invitation')
-    }
-  }
-
   async function handleDirectAddSubCoordinator(e) {
     e.preventDefault()
     setError(null)
@@ -196,7 +164,15 @@ function AdminManagementPage() {
     const label = nextStatus === 'BANNED' ? 'permanently ban' : nextStatus === 'SUSPENDED' ? 'suspend' : 'reactivate'
     let reason = ''
     if (nextStatus !== 'ACTIVE') {
-      reason = window.prompt(`Enter reason to ${label} ${user.name}:`, '')
+      reason = await confirm({
+        title: nextStatus === 'BANNED' ? 'Ban User Account' : 'Suspend User Account',
+        message: `Provide an optional reason to ${label} ${user.name}:`,
+        showInput: true,
+        inputLabel: 'Moderation Reason',
+        inputPlaceholder: 'Enter reason...',
+        confirmText: nextStatus === 'BANNED' ? 'Ban User' : 'Suspend User',
+        variant: 'danger'
+      })
       if (reason === null) return
     }
     setError(null)
@@ -214,7 +190,13 @@ function AdminManagementPage() {
   }
 
   async function handleDeleteUser(user) {
-    if (!window.confirm(`Remove user ${user.name} (${user.email}) permanently?`)) return
+    const ok = await confirm({
+      title: 'Remove User Permanently',
+      message: `Remove user ${user.name} (${user.email}) permanently? This cannot be undone.`,
+      confirmText: 'Remove User',
+      variant: 'danger'
+    })
+    if (!ok) return
     setError(null)
     setSuccess(null)
     try {
@@ -225,24 +207,6 @@ function AdminManagementPage() {
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to remove user')
     }
-  }
-
-  async function handleRevokeInvite(inviteId) {
-    setError(null)
-    setSuccess(null)
-    try {
-      await axiosClient.post(`/api/admin/sub-coordinators/invitations/${inviteId}/revoke`)
-      setSuccess('Invitation revoked.')
-      loadAll()
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to revoke invitation')
-    }
-  }
-
-  function copyLink() {
-    if (!generatedInviteUrl) return
-    navigator.clipboard?.writeText(generatedInviteUrl)
-    setSuccess('Single-use invitation URL copied to clipboard.')
   }
 
   return (
@@ -302,7 +266,7 @@ function AdminManagementPage() {
           className="btn-sm"
           onClick={() => setActiveTab('subcoords')}
         >
-          Sub-Coordinators &amp; Invitations ({subCoordinators.length})
+          Sub-Coordinators ({subCoordinators.length})
         </Button>
         <Button
           variant={activeTab === 'mlqueue' ? 'primary' : 'outline'}
@@ -331,27 +295,32 @@ function AdminManagementPage() {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                     />
-                    <select
-                      className="form-select form-select-sm aqua-input"
-                      style={{ width: '130px' }}
+                    <StatusDropdown
+                      allLabel="All Roles"
+                      menuTitle="Filter by Role"
+                      grouped={false}
+                      ariaLabel="Filter users by role"
                       value={roleFilter}
-                      onChange={(e) => setRoleFilter(e.target.value)}
-                    >
-                      <option value="">All Roles</option>
-                      <option value="REPORTER">Reporters</option>
-                      <option value="TECHNICIAN">Technicians</option>
-                    </select>
-                    <select
-                      className="form-select form-select-sm aqua-input"
-                      style={{ width: '130px' }}
+                      onChange={setRoleFilter}
+                      options={[
+                        { value: '', label: 'All Roles', shortLabel: 'All Roles', hint: 'Show reporters & field technicians', tone: 'all' },
+                        { value: 'REPORTER', label: 'Reporters', shortLabel: 'Reporter', hint: 'Citizens submitting leak reports', tone: 'primary' },
+                        { value: 'TECHNICIAN', label: 'Technicians', shortLabel: 'Technician', hint: 'Field staff resolving repairs', tone: 'success' }
+                      ]}
+                    />
+                    <StatusDropdown
+                      allLabel="All Statuses"
+                      grouped={false}
+                      ariaLabel="Filter users by account status"
                       value={statusFilter}
-                      onChange={(e) => setStatusFilter(e.target.value)}
-                    >
-                      <option value="">All Statuses</option>
-                      <option value="ACTIVE">Active</option>
-                      <option value="SUSPENDED">Suspended</option>
-                      <option value="BANNED">Banned</option>
-                    </select>
+                      onChange={setStatusFilter}
+                      options={[
+                        { value: '', label: 'All Statuses', shortLabel: 'All Statuses', hint: 'Show every user account', tone: 'all' },
+                        { value: 'ACTIVE', label: 'Active', shortLabel: 'Active', hint: 'Account in good standing', tone: 'success' },
+                        { value: 'SUSPENDED', label: 'Suspended', shortLabel: 'Suspended', hint: 'Temporarily restricted access', tone: 'warning' },
+                        { value: 'BANNED', label: 'Banned', shortLabel: 'Banned', hint: 'Permanently blocked account', tone: 'critical' }
+                      ]}
+                    />
                   </div>
                 </div>
               </div>
@@ -495,62 +464,6 @@ function AdminManagementPage() {
         <div className="row g-4">
           <div className="col-lg-5 d-flex flex-column gap-4">
             <Card>
-              <h2 className="h6 fw-bold mb-2">Invite Sub-Coordinator (Single-Use Link)</h2>
-              <p className="small text-aqs-secondary mb-3">
-                Coordinator registration is invitation-only. Only the Primary Coordinator can issue a single-use link scoped to a State or District.
-              </p>
-              <form onSubmit={handleGenerateInvite}>
-                <Input
-                  label="Invitee Email"
-                  type="email"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  required
-                />
-                <Input
-                  label="Invitee Name (optional)"
-                  value={inviteName}
-                  onChange={(e) => setInviteName(e.target.value)}
-                />
-                <Input
-                  label="Assigned State"
-                  as="select"
-                  value={inviteState}
-                  onChange={(e) => setInviteState(e.target.value)}
-                >
-                  <option value="">-- Select State --</option>
-                  {INDIAN_STATES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </Input>
-                <Input
-                  label="Assigned District / City Zone"
-                  placeholder="e.g. Guntur, Vijayawada, Poranki"
-                  value={inviteDistrict}
-                  onChange={(e) => setInviteDistrict(e.target.value)}
-                  required
-                />
-                <Button type="submit" className="w-100">
-                  Generate Single-Use Invite Link
-                </Button>
-              </form>
-
-              {generatedInviteUrl && (
-                <div className="mt-3 p-3 rounded border" style={{ backgroundColor: 'var(--aqs-light-blue)' }}>
-                  <div className="small fw-semibold mb-1">Single-Use Registration Link:</div>
-                  <div className="input-group input-group-sm">
-                    <input type="text" className="form-control" readOnly value={generatedInviteUrl} />
-                    <Button type="button" className="btn-sm" onClick={copyLink}>
-                      <IconCopy size={14} /> Copy
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </Card>
-
-            <Card>
               <h2 className="h6 fw-bold mb-3">Direct Add Sub-Coordinator</h2>
               <form onSubmit={handleDirectAddSubCoordinator}>
                 <Input label="Full Name" value={subName} onChange={(e) => setSubName(e.target.value)} required />
@@ -569,19 +482,32 @@ function AdminManagementPage() {
                   onChange={(e) => setSubPassword(e.target.value)}
                   required
                 />
-                <Input
-                  label="Assigned State"
-                  as="select"
-                  value={subState}
-                  onChange={(e) => setSubState(e.target.value)}
-                >
-                  <option value="">-- Select State --</option>
-                  {INDIAN_STATES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </Input>
+                <div className="mb-3">
+                  <label htmlFor="sub-assigned-state" className="form-label fw-medium">
+                    Assigned State
+                  </label>
+                  <StatusDropdown
+                    id="sub-assigned-state"
+                    className="w-100"
+                    grouped={false}
+                    align="left"
+                    allLabel="-- Select State --"
+                    menuTitle="Select Assigned State"
+                    ariaLabel="Select assigned state"
+                    value={subState}
+                    onChange={setSubState}
+                    options={[
+                      { value: '', label: '-- Select State --', shortLabel: '-- Select State --', hint: 'Optional state restriction', tone: 'all' },
+                      ...INDIAN_STATES.map((st) => ({
+                        value: st,
+                        label: st,
+                        shortLabel: st,
+                        hint: 'Scope sub-coordinator to this state',
+                        tone: 'primary'
+                      }))
+                    ]}
+                  />
+                </div>
                 <Input
                   label="Assigned District / Region"
                   placeholder="e.g. Guntur or Poranki, Kanuru"
@@ -645,7 +571,7 @@ function AdminManagementPage() {
                 <div className="p-4 pt-2">
                   <EmptyState
                     title="No Sub-Coordinators yet"
-                    description="Invite or add a Sub-Coordinator to delegate regional water-loss triage."
+                    description="Add a Sub-Coordinator on the left to delegate regional water-loss triage."
                   />
                 </div>
               ) : (
@@ -712,59 +638,6 @@ function AdminManagementPage() {
                                 Remove
                               </Button>
                             </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
-
-            <Card bodyClassName="p-0">
-              <div className="p-4 pb-2">
-                <h2 className="h6 fw-bold mb-1">Single-Use Coordinator Invitations</h2>
-              </div>
-              {invitations.length === 0 ? (
-                <div className="p-4 pt-2">
-                  <EmptyState title="No invitations sent" description="Create an invitation on the left." />
-                </div>
-              ) : (
-                <div className="table-responsive">
-                  <table className="table table-hover align-middle aqs-table mb-0">
-                    <thead>
-                      <tr>
-                        <th className="ps-4">Invitee</th>
-                        <th>Region</th>
-                        <th>Status</th>
-                        <th className="pe-4 text-end">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {invitations.map((inv) => (
-                        <tr key={inv.id}>
-                          <td className="ps-4">
-                            <div className="fw-semibold">{inv.email}</div>
-                            <div className="small text-aqs-secondary">
-                              Expires: {new Date(inv.expiresAt).toLocaleString()}
-                            </div>
-                          </td>
-                          <td className="small">
-                            {[inv.assignedDistrict, inv.assignedState].filter(Boolean).join(', ')}
-                          </td>
-                          <td>
-                            <StatusBadge status={inv.status} />
-                          </td>
-                          <td className="pe-4 text-end">
-                            {inv.status === 'PENDING' && (
-                              <Button
-                                variant="outline"
-                                className="btn-sm text-danger"
-                                onClick={() => handleRevokeInvite(inv.id)}
-                              >
-                                Revoke
-                              </Button>
-                            )}
                           </td>
                         </tr>
                       ))}

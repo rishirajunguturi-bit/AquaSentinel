@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import axiosClient from '../api/axiosClient.js'
+import { useConfirm } from '../context/ConfirmContext.jsx'
 import PageContainer from '../components/layout/PageContainer.jsx'
 import Card from '../components/ui/Card.jsx'
 import StatusBadge from '../components/ui/StatusBadge.jsx'
@@ -10,6 +11,9 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import Button from '../components/ui/Button.jsx'
 import Input from '../components/ui/Input.jsx'
 import DateTimePickerField from '../components/ui/DateTimePickerField.jsx'
+import ProtectedPhoto from '../components/ui/ProtectedPhoto.jsx'
+import StatusDropdown from '../components/ui/StatusDropdown.jsx'
+import StatusTimeline from '../components/ui/StatusTimeline.jsx'
 import { IconCopy } from '../components/ui/Icons.jsx'
 import { GoogleReadOnlyIssueMap } from '../components/maps/GoogleMaps.jsx'
 import { formatEnum, formatIssueId, formatNotificationMessage } from '../utils/formatters.js'
@@ -112,6 +116,13 @@ function filterAndSortTechnicians(technicians, issue) {
   const localOnly = scored.filter((item) => item.isLocalMatch)
   const sortScored = (list) =>
     list.slice().sort((a, b) => {
+      if (Boolean(a.tech.blocked) !== Boolean(b.tech.blocked)) return a.tech.blocked ? 1 : -1
+      const aLoad = a.tech.activeWorkload ?? 0
+      const bLoad = b.tech.activeWorkload ?? 0
+      if (aLoad !== bLoad) return aLoad - bLoad
+      const aDone = a.tech.completedCount ?? 0
+      const bDone = b.tech.completedCount ?? 0
+      if (bDone !== aDone) return bDone - aDone
       if (b.landmarkMatch !== a.landmarkMatch) return b.landmarkMatch - a.landmarkMatch
       if (b.tokenHits !== a.tokenHits) return b.tokenHits - a.tokenHits
       if (a.distKm !== null && b.distKm !== null) return a.distKm - b.distKm
@@ -127,55 +138,9 @@ function filterAndSortTechnicians(technicians, issue) {
   }
 }
 
-function ProtectedPhoto({ url }) {
-  const [src, setSrc] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [failed, setFailed] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    let objectUrl = null
-
-    async function load() {
-      try {
-        setLoading(true)
-        setFailed(false)
-        const res = await axiosClient.get(url, { responseType: 'blob' })
-        objectUrl = URL.createObjectURL(res.data)
-        if (active) setSrc(objectUrl)
-      } catch {
-        if (active) setFailed(true)
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-
-    load()
-    return () => {
-      active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [url])
-
-  if (loading) {
-    return (
-      <div className="border rounded p-3 bg-light text-muted small">
-        Loading photo...
-      </div>
-    )
-  }
-  if (failed || !src) {
-    return (
-      <div className="border rounded p-3 bg-light text-danger small">
-        Failed to load photo.
-      </div>
-    )
-  }
-  return <img src={src} alt="Issue evidence" className="img-fluid rounded border" style={{ maxHeight: '220px' }} />
-}
-
 function CoordinatorIssueDetailPage() {
   const { id } = useParams()
+  const confirm = useConfirm()
   const [issue, setIssue] = useState(null)
   const [technicians, setTechnicians] = useState([])
   const [candidates, setCandidates] = useState([])
@@ -245,9 +210,13 @@ function CoordinatorIssueDetailPage() {
   }
 
   async function handleMarkDuplicate(targetId) {
-    if (!window.confirm(`Mark Issue #${id} as a duplicate of Issue #${targetId}?`)) {
-      return
-    }
+    const ok = await confirm({
+      title: 'Confirm Duplicate Report',
+      message: `Mark ${formatIssueId(id)} as a duplicate of ${formatIssueId(targetId)}?`,
+      confirmText: 'Mark Duplicate',
+      variant: 'warning'
+    })
+    if (!ok) return
     setError(null)
     setSuccess(null)
     try {
@@ -302,13 +271,15 @@ function CoordinatorIssueDetailPage() {
   }
 
   async function handleModerateMl(decision) {
-    if (
-      decision === 'CONFIRM_FAKE' &&
-      !window.confirm(
-        'Confirming fake submission will record a violation strike against this reporter (1st Warning -> Final Warning -> 3rd Strike Permanent Ban). Continue?'
-      )
-    ) {
-      return
+    if (decision === 'CONFIRM_FAKE') {
+      const ok = await confirm({
+        title: 'Confirm Fake Submission',
+        message:
+          'Confirming fake submission will record a violation strike against this reporter (1st Warning -> Final Warning -> 3rd Strike Permanent Ban). Continue?',
+        confirmText: 'Confirm Fake & Issue Strike',
+        variant: 'danger'
+      })
+      if (!ok) return
     }
     setModerating(true)
     setError(null)
@@ -334,9 +305,12 @@ function CoordinatorIssueDetailPage() {
   }
 
   async function handleApproveRepair() {
-    if (!window.confirm(`Approve repair for ${formatIssueId(id)}, mark as RESOLVED, and notify reporter?`)) {
-      return
-    }
+    const ok = await confirm({
+      title: 'Approve Repair Work',
+      message: `Approve repair for ${formatIssueId(id)}, mark as Resolved, and notify reporter?`,
+      confirmText: 'Approve & Resolve'
+    })
+    if (!ok) return
     setVerifyingRepair(true)
     setError(null)
     setSuccess(null)
@@ -442,8 +416,13 @@ function CoordinatorIssueDetailPage() {
 
               {issue.media?.length > 0 && (
                 <div className="mb-3 d-flex gap-2 flex-wrap">
-                  {issue.media.map((m) => (
-                    <ProtectedPhoto key={m.id} url={m.fileUrl} />
+                  {issue.media.map((m, idx) => (
+                    <ProtectedPhoto
+                      key={m.id}
+                      url={m.fileUrl}
+                      alt={`Citizen Evidence Photo ${idx + 1}`}
+                      label={`Citizen Evidence Photo ${idx + 1}`}
+                    />
                   ))}
                 </div>
               )}
@@ -616,12 +595,20 @@ function CoordinatorIssueDetailPage() {
                     {issue.resolution.beforeEvidenceUrl && (
                       <div className="col-sm-6">
                         <div className="aqs-section-label mb-1">Before Repair Photo</div>
-                        <ProtectedPhoto url={issue.resolution.beforeEvidenceUrl} />
+                        <ProtectedPhoto
+                          url={issue.resolution.beforeEvidenceUrl}
+                          alt="Before Repair Photo"
+                          label="Before Repair Photo"
+                        />
                       </div>
                     )}
                     <div className={issue.resolution.beforeEvidenceUrl ? 'col-sm-6' : 'col-12'}>
                       <div className="aqs-section-label mb-1">After Repair Photo</div>
-                      <ProtectedPhoto url={issue.resolution.evidenceUrl} />
+                      <ProtectedPhoto
+                        url={issue.resolution.evidenceUrl}
+                        alt="After Repair Photo"
+                        label="After Repair Photo"
+                      />
                     </div>
                   </div>
                   {issue.resolution.rejectionReason && (
@@ -705,26 +692,11 @@ function CoordinatorIssueDetailPage() {
               <GoogleReadOnlyIssueMap latitude={issue.latitude} longitude={issue.longitude} />
             </Card>
 
-            <Card>
-              <h2 className="h6 fw-bold mb-3">Status Timeline</h2>
-              {issue.timeline?.length === 0 ? (
-                <p className="text-aqs-secondary mb-0">No events recorded.</p>
-              ) : (
-                <ul className="list-group list-group-flush">
-                  {issue.timeline.map((ev) => (
-                    <li key={ev.id} className="list-group-item px-0 d-flex justify-content-between flex-wrap">
-                      <div>
-                        <StatusBadge status={ev.newStatus} className="me-2" />
-                        <span>{formatNotificationMessage(ev.note)}</span>
-                      </div>
-                      <span className="small text-aqs-secondary">
-                        {new Date(ev.createdAt).toLocaleString()}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
+            {(canTriagePriority || canMarkDuplicate || canAssign) && (
+              <Card>
+                <StatusTimeline events={issue.timeline} />
+              </Card>
+            )}
           </div>
 
           <div className="col-lg-5 d-flex flex-column gap-4">
@@ -773,17 +745,28 @@ function CoordinatorIssueDetailPage() {
                 )}
 
                 <form onSubmit={handleSetPriority}>
-                  <Input
-                    label="Assign / Override Priority"
-                    as="select"
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value)}
-                  >
-                    <option value="LOW">Low</option>
-                    <option value="MEDIUM">Medium</option>
-                    <option value="HIGH">High</option>
-                    <option value="CRITICAL">Critical</option>
-                  </Input>
+                  <div className="mb-3">
+                    <label htmlFor="triage-priority-select" className="form-label fw-medium">
+                      Assign / Override Priority
+                    </label>
+                    <StatusDropdown
+                      id="triage-priority-select"
+                      className="w-100"
+                      grouped={false}
+                      align="right"
+                      showReset={false}
+                      menuTitle="Select Priority"
+                      ariaLabel="Assign or override priority"
+                      value={priority}
+                      onChange={setPriority}
+                      options={[
+                        { value: 'LOW', label: 'Low', shortLabel: 'Low', hint: 'Minor drip · 48h SLA target', tone: 'neutral' },
+                        { value: 'MEDIUM', label: 'Medium', shortLabel: 'Medium', hint: 'Moderate leak · 24h SLA target', tone: 'primary' },
+                        { value: 'HIGH', label: 'High', shortLabel: 'High', hint: 'Significant flow loss · 12h SLA target', tone: 'warning' },
+                        { value: 'CRITICAL', label: 'Critical', shortLabel: 'Critical', hint: 'Emergency burst · 4h SLA target', tone: 'critical' }
+                      ]}
+                    />
+                  </div>
                   <Input
                     label="Triage Note (optional)"
                     type="text"
@@ -853,20 +836,34 @@ function CoordinatorIssueDetailPage() {
                   {issue.activeAssignment ? 'Reassign Technician (Supervisor)' : 'Assign Technician'}
                 </h2>
                 <form onSubmit={handleAssign}>
-                  <Input
-                    label="Technician"
-                    as="select"
-                    value={technicianId}
-                    onChange={(e) => setTechnicianId(e.target.value)}
-                    required
-                  >
-                    {visibleTechnicians.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                        {t.blocked ? ' [Blocked]' : ''}
-                      </option>
-                    ))}
-                  </Input>
+                  <div className="mb-3">
+                    <label htmlFor="supervisor-tech-select" className="form-label fw-medium">
+                      Technician
+                    </label>
+                    <StatusDropdown
+                      id="supervisor-tech-select"
+                      className="w-100"
+                      grouped={false}
+                      align="right"
+                      showReset={false}
+                      allLabel="Select technician..."
+                      menuTitle="Select Technician"
+                      ariaLabel="Select field technician"
+                      value={String(technicianId || '')}
+                      onChange={setTechnicianId}
+                      options={visibleTechnicians.map((t) => ({
+                        value: String(t.id),
+                        label: `${t.name}${t.blocked ? ' [Blocked]' : ''}`,
+                        shortLabel: `${t.name} (${t.activeWorkload ?? 0} pending · ${t.completedCount ?? 0} completed)${t.blocked ? ' [Blocked]' : ''}`,
+                        hint: `${t.activeWorkload ?? 0} pending · ${t.completedCount ?? 0} completed${t.baseAddress ? ` · ${t.baseAddress}` : ''}`,
+                        tone: t.blocked
+                          ? 'critical'
+                          : (t.activeWorkload ?? 0) === 0
+                            ? 'success'
+                            : 'primary'
+                      }))}
+                    />
+                  </div>
                   <div className="form-text mt-n2 mb-3">
                     {hasLocalFilter
                       ? 'Showing field technicians registered near this landmark/area.'
@@ -887,6 +884,11 @@ function CoordinatorIssueDetailPage() {
                     {issue.activeAssignment ? 'Reassign Technician' : 'Assign Technician'}
                   </Button>
                 </form>
+              </Card>
+            )}
+            {!canTriagePriority && !canMarkDuplicate && !canAssign && (
+              <Card>
+                <StatusTimeline events={issue.timeline} />
               </Card>
             )}
           </div>

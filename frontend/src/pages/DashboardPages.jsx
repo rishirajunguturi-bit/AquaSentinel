@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import PageContainer from '../components/layout/PageContainer.jsx'
 import Card from '../components/ui/Card.jsx'
 import StatusBadge from '../components/ui/StatusBadge.jsx'
+import StatusDropdown from '../components/ui/StatusDropdown.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import Loader from '../components/ui/Loader.jsx'
 import Alert from '../components/ui/Alert.jsx'
@@ -23,6 +24,10 @@ import {
   formatIssueId,
   formatNotificationMessage
 } from '../utils/formatters.js'
+import {
+  formatThreadStepMessage,
+  groupNotificationsByIssue
+} from '../utils/notificationGroups.js'
 
 function ColoredNotificationText({ message }) {
   const text = formatNotificationMessage(message)
@@ -62,6 +67,7 @@ export function ReporterDashboard() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [notifications, setNotifications] = useState([])
+  const [expandedNotifKeys, setExpandedNotifKeys] = useState({})
   const [strikeProfile, setStrikeProfile] = useState(null)
 
   async function loadIssues(currentPage, currentStatus) {
@@ -101,10 +107,18 @@ export function ReporterDashboard() {
     loadNotifications()
   }, [])
 
-  async function markRead(id) {
-    await axiosClient.patch(`/api/notifications/${id}/read`)
+  async function markBlockRead(block) {
+    const unread = (block?.items || []).filter((n) => !n.read)
+    if (unread.length === 0) return
+    await Promise.all(unread.map((n) => axiosClient.patch(`/api/notifications/${n.id}/read`)))
     window.dispatchEvent(new Event('notifications-updated'))
     loadNotifications()
+  }
+
+  const notificationBlocks = groupNotificationsByIssue(notifications, 'REPORTER')
+
+  function toggleNotifBlock(key) {
+    setExpandedNotifKeys((prev) => ({ ...prev, [key]: !prev[key] }))
   }
 
   return (
@@ -157,24 +171,24 @@ export function ReporterDashboard() {
           <Card>
             <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
               <h2 className="h6 fw-bold mb-0">My Reported Issues</h2>
-              <select
-                className="form-select form-select-sm w-auto aqua-input"
+              <StatusDropdown
                 value={statusFilter}
-                onChange={(e) => {
+                onChange={(val) => {
                   setPage(0)
-                  setStatusFilter(e.target.value)
+                  setStatusFilter(val)
                 }}
-              >
-                <option value="">All statuses</option>
-                <option value="OPEN">Open</option>
-                <option value="TRIAGED">Triaged</option>
-                <option value="ASSIGNED">Assigned</option>
-                <option value="IN_PROGRESS">In progress</option>
-                <option value="PENDING_VERIFICATION">Pending Coordinator Verification</option>
-                <option value="REWORK_REQUIRED">Rework Required</option>
-                <option value="RESOLVED">Resolved</option>
-                <option value="REOPENED">Reopened</option>
-              </select>
+                options={[
+                  '',
+                  'OPEN',
+                  'TRIAGED',
+                  'ASSIGNED',
+                  'IN_PROGRESS',
+                  'PENDING_VERIFICATION',
+                  'REWORK_REQUIRED',
+                  'RESOLVED',
+                  'REOPENED'
+                ]}
+              />
             </div>
 
             {loading && <Loader message="Loading your issues..." />}
@@ -265,27 +279,91 @@ export function ReporterDashboard() {
                 Open Inbox
               </Link>
             </div>
-            {notifications.length === 0 ? (
+            {notificationBlocks.length === 0 ? (
               <p className="text-aqs-secondary small mb-0">No notifications yet.</p>
             ) : (
-              <ul className="list-group list-group-flush">
-                {notifications.slice(0, 5).map((n) => (
-                  <li key={n.id} className="list-group-item px-0 d-flex justify-content-between align-items-start gap-2">
-                    <span className={`small ${n.read ? 'text-aqs-secondary' : 'fw-semibold'}`}>
-                      <ColoredNotificationText message={n.message} />
-                    </span>
-                    {!n.read && (
-                      <button
-                        type="button"
-                        className="btn btn-link btn-sm p-0 text-decoration-none"
-                        onClick={() => markRead(n.id)}
+              <div className="d-flex flex-column gap-2">
+                {notificationBlocks.slice(0, 5).map((block) => {
+                  const isExpanded = Boolean(expandedNotifKeys[block.key])
+                  return (
+                    <div
+                      key={block.key}
+                      className="rounded border overflow-hidden"
+                      style={{
+                        borderColor: block.unreadCount > 0 ? 'var(--aqs-primary)' : 'var(--aqs-border)',
+                        backgroundColor: block.unreadCount > 0 ? '#F8FBFD' : '#FFFFFF'
+                      }}
+                    >
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleNotifBlock(block.key)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            toggleNotifBlock(block.key)
+                          }
+                        }}
+                        className="p-2 px-3 d-flex justify-content-between align-items-center gap-2"
+                        style={{ cursor: 'pointer', userSelect: 'none' }}
                       >
-                        Mark read
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
+                        <div className="d-flex align-items-center gap-2 min-w-0">
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            style={{
+                              color: '#0875A5',
+                              transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
+                              transition: 'transform 0.18s ease',
+                              flexShrink: 0
+                            }}
+                          >
+                            <polyline points="9 18 15 12 9 6" />
+                          </svg>
+                          <span className="aqs-id small fw-bold">{block.title}</span>
+                          <span className="aqs-pill aqs-pill-neutral">
+                            {block.items.length}
+                          </span>
+                        </div>
+                        {block.unreadCount > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-link btn-sm p-0 text-decoration-none"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              markBlockRead(block)
+                            }}
+                          >
+                            Mark read
+                          </button>
+                        )}
+                      </div>
+                      {isExpanded && (
+                        <div className="px-3 pb-2 pt-1 border-top bg-white">
+                          <div className="ps-2 border-start d-flex flex-column gap-1" style={{ borderColor: '#CBD5E1' }}>
+                            {block.items.map((n) => (
+                              <div
+                                key={n.id}
+                                className={`small ${n.read ? 'text-aqs-secondary' : 'fw-semibold'}`}
+                              >
+                                <span className="me-1" style={{ color: '#0875A5' }}>&rarr;</span>
+                                <ColoredNotificationText message={formatThreadStepMessage(n.message)} />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
             )}
           </Card>
         </div>
@@ -480,58 +558,72 @@ export function CoordinatorDashboard() {
               </div>
             </div>
             <div className="col-md-2 col-sm-4">
-              <select
-                className="form-select form-select-sm aqua-input"
+              <StatusDropdown
+                className="w-100"
+                grouped={false}
+                align="left"
+                allLabel="All Categories"
+                menuTitle="Filter by Category"
+                ariaLabel="Filter issues by category"
                 value={category}
-                onChange={(e) => {
+                onChange={(val) => {
                   setPage(0)
-                  setCategory(e.target.value)
+                  setCategory(val)
                 }}
-              >
-                <option value="">All Categories</option>
-                <option value="PUBLIC_TAP_LEAK">Public tap leak</option>
-                <option value="PIPE_BURST">Pipe burst</option>
-                <option value="TANK_OVERFLOW">Tank overflow</option>
-                <option value="WATER_WASTAGE">Water wastage</option>
-                <option value="OTHER">Other</option>
-              </select>
+                options={[
+                  { value: '', label: 'All Categories', shortLabel: 'All Categories', hint: 'Show every leak & infrastructure type', tone: 'all' },
+                  { value: 'PUBLIC_TAP_LEAK', label: 'Public tap leak', shortLabel: 'Public tap leak', hint: 'Street tap, standpost, or public valve', tone: 'primary' },
+                  { value: 'PIPE_BURST', label: 'Pipe burst', shortLabel: 'Pipe burst', hint: 'Pressurized water main or underground rupture', tone: 'critical' },
+                  { value: 'TANK_OVERFLOW', label: 'Tank overflow', shortLabel: 'Tank overflow', hint: 'Overhead reservoir or sump overflowing', tone: 'warning' },
+                  { value: 'WATER_WASTAGE', label: 'Water wastage', shortLabel: 'Water wastage', hint: 'Continuous unattended runoff or spillage', tone: 'neutral' },
+                  { value: 'OTHER', label: 'Other', shortLabel: 'Other', hint: 'Other water-loss or drainage issue', tone: 'neutral' }
+                ]}
+              />
             </div>
             <div className="col-md-2 col-sm-4">
-              <select
-                className="form-select form-select-sm aqua-input"
+              <StatusDropdown
+                className="w-100"
+                grouped={false}
+                align="left"
+                allLabel="All Priorities"
+                menuTitle="Filter by Priority"
+                ariaLabel="Filter issues by priority"
                 value={priority}
-                onChange={(e) => {
+                onChange={(val) => {
                   setPage(0)
-                  setPriority(e.target.value)
+                  setPriority(val)
                 }}
-              >
-                <option value="">All Priorities</option>
-                <option value="LOW">Low</option>
-                <option value="MEDIUM">Medium</option>
-                <option value="HIGH">High</option>
-                <option value="CRITICAL">Critical</option>
-              </select>
+                options={[
+                  { value: '', label: 'All Priorities', shortLabel: 'All Priorities', hint: 'Show every severity & SLA level', tone: 'all' },
+                  { value: 'LOW', label: 'Low', shortLabel: 'Low', hint: 'Minor drip · 48h SLA target', tone: 'neutral' },
+                  { value: 'MEDIUM', label: 'Medium', shortLabel: 'Medium', hint: 'Moderate leak · 24h SLA target', tone: 'primary' },
+                  { value: 'HIGH', label: 'High', shortLabel: 'High', hint: 'Significant flow loss · 12h SLA target', tone: 'warning' },
+                  { value: 'CRITICAL', label: 'Critical', shortLabel: 'Critical', hint: 'Emergency burst · 4h SLA target', tone: 'critical' }
+                ]}
+              />
             </div>
             <div className="col-md-3 col-sm-4">
-              <select
-                className="form-select form-select-sm aqua-input"
+              <StatusDropdown
+                className="w-100"
+                allLabel="All Statuses"
                 value={status}
-                onChange={(e) => {
+                onChange={(val) => {
                   setPage(0)
-                  setStatus(e.target.value)
+                  setStatus(val)
                 }}
-              >
-                <option value="">All Statuses</option>
-                <option value="OPEN">Open</option>
-                <option value="TRIAGED">Triaged</option>
-                <option value="ASSIGNED">Assigned</option>
-                <option value="IN_PROGRESS">In progress</option>
-                <option value="PENDING_VERIFICATION">Pending Verification</option>
-                <option value="REWORK_REQUIRED">Rework Required</option>
-                <option value="RESOLVED">Resolved</option>
-                <option value="DUPLICATE">Duplicate</option>
-                <option value="REOPENED">Reopened</option>
-              </select>
+                options={[
+                  '',
+                  'OPEN',
+                  'TRIAGED',
+                  'ASSIGNED',
+                  'IN_PROGRESS',
+                  'PENDING_VERIFICATION',
+                  'REWORK_REQUIRED',
+                  'RESOLVED',
+                  'DUPLICATE',
+                  'REOPENED'
+                ]}
+              />
             </div>
           </div>
         </div>
@@ -755,23 +847,24 @@ export function TechnicianDashboard() {
       <Card bodyClassName="p-0">
         <div className="p-4 pb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
           <h2 className="h6 fw-bold mb-0">Work Order Queue</h2>
-          <select
-            className="form-select form-select-sm w-auto aqua-input"
+          <StatusDropdown
+            allLabel="All Statuses"
             value={statusFilter}
-            onChange={(e) => {
+            onChange={(val) => {
               setPage(0)
-              setStatusFilter(e.target.value)
+              setStatusFilter(val)
             }}
-          >
-            <option value="">All Statuses</option>
-            <option value="ASSIGNED">Assigned</option>
-            <option value="ACCEPTED">Accepted</option>
-            <option value="INSPECTING">Inspecting</option>
-            <option value="IN_PROGRESS">In progress</option>
-            <option value="PENDING_VERIFICATION">Pending Verification</option>
-            <option value="REWORK_REQUIRED">Rework Required</option>
-            <option value="RESOLVED">Resolved</option>
-          </select>
+            options={[
+              '',
+              'ASSIGNED',
+              'ACCEPTED',
+              'INSPECTING',
+              'IN_PROGRESS',
+              'PENDING_VERIFICATION',
+              'REWORK_REQUIRED',
+              'RESOLVED'
+            ]}
+          />
         </div>
 
         {loading && (

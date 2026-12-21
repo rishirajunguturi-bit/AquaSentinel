@@ -188,6 +188,7 @@ export function GoogleInteractiveLocationMap({
   const mapRef = useRef(null)
   const markerRef = useRef(null)
   const circleRef = useRef(null)
+  const prevZoomRef = useRef(zoom)
   const onPositionChangeRef = useRef(onPositionChange)
   onPositionChangeRef.current = onPositionChange
 
@@ -214,6 +215,7 @@ export function GoogleInteractiveLocationMap({
 
     map.on('click', (ev) => {
       if (ev?.latlng) {
+        marker.setLatLng(ev.latlng)
         onPositionChangeRef.current?.(ev.latlng.lat, ev.latlng.lng)
       }
     })
@@ -236,7 +238,11 @@ export function GoogleInteractiveLocationMap({
     const map = mapRef.current
     if (!map) return
 
-    map.setView([center.lat, center.lng], zoom || map.getZoom())
+    const zoomChanged = prevZoomRef.current !== zoom
+    prevZoomRef.current = zoom
+    const targetZoom = zoomChanged && zoom ? zoom : map.getZoom()
+
+    map.setView([center.lat, center.lng], targetZoom)
     if (markerRef.current) {
       markerRef.current.setLatLng([center.lat, center.lng])
     }

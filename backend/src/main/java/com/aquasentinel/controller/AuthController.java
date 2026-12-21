@@ -48,6 +48,8 @@ public class AuthController {
     private final AuthenticationManager authenticationManager;
     private CoordinatorInvitationService invitationService;
     private PasswordResetTokenRepository passwordResetTokenRepository;
+    @Autowired(required = false)
+    private com.aquasentinel.security.CustomUserDetailsService userDetailsService;
 
     public AuthController(
             UserRepository userRepository,
@@ -208,6 +210,9 @@ public class AuthController {
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         userRepository.save(user);
+        if (userDetailsService != null) {
+            userDetailsService.evict(user.getEmail());
+        }
 
         resetToken.setUsedAt(Instant.now());
         passwordResetTokenRepository.save(resetToken);

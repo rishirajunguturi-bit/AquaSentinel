@@ -167,12 +167,12 @@ public class AutomatedWorkflowService {
             issue.setAiAutoAssigned(true);
             issue.setAiEscalated(false);
             issue.setAiWorkflowSummary(String.format(
-                    "Auto-assigned to %s (Score %d/100 · %s · %d active job%s · Due %dh)",
+                    "Auto-assigned to %s (Fewest pending: %d · %d completed · %s · Score %d/100 · Due %dh)",
                     tech.getName(),
-                    selected.score(),
-                    selected.distanceLabel(),
                     selected.activeWorkload(),
-                    selected.activeWorkload() == 1 ? "" : "s",
+                    selected.completedCount(),
+                    selected.distanceLabel(),
+                    selected.score(),
                     slaHours
             ));
             WaterIssue savedIssue = issueRepository.save(issue);
@@ -284,24 +284,30 @@ public class AutomatedWorkflowService {
                 locationScore = tokenMatch ? 42 : 0;
             }
 
-            int workloadScore = Math.max(0, 30 - (int) (activeWorkload * 8));
+            int workloadScore = Math.max(0, 30 - (int) Math.min(30, activeWorkload * 3));
             int priorityBonus = (priority == Priority.CRITICAL || priority == Priority.HIGH)
-                    ? (activeWorkload == 0 ? 15 : Math.max(0, 10 - (int) activeWorkload * 3))
+                    ? (activeWorkload == 0 ? 15 : Math.max(0, 10 - (int) activeWorkload * 2))
                     : 8;
+
+            long completedCount = workOrderRepository.countByTechnicianIdAndStatus(
+                    tech.getId(), IssueStatus.RESOLVED);
 
             int totalScore = Math.min(100, locationScore + workloadScore + priorityBonus);
             String distLabel = distanceKm != null
                     ? String.format("%.1f km away", distanceKm)
                     : "local landmark match";
 
-            candidates.add(new ScoredTechnician(tech, totalScore, activeWorkload,
+            candidates.add(new ScoredTechnician(tech, totalScore, activeWorkload, completedCount,
                     distanceKm != null ? distanceKm : Double.MAX_VALUE, distLabel));
         }
 
+        // Fair area dispatch: assign to the eligible area technician with the fewest pending jobs first,
+        // breaking ties by highest completed jobs, composite suitability score, and closest distance.
         return candidates.stream()
-                .max(Comparator.comparingInt(ScoredTechnician::score)
-                        .thenComparing(Comparator.comparingLong(ScoredTechnician::activeWorkload).reversed())
-                        .thenComparing(Comparator.comparingDouble(ScoredTechnician::distanceKm).reversed()));
+                .min(Comparator.comparingLong(ScoredTechnician::activeWorkload)
+                        .thenComparing(Comparator.comparingLong(ScoredTechnician::completedCount).reversed())
+                        .thenComparing(Comparator.comparingInt(ScoredTechnician::score).reversed())
+                        .thenComparingDouble(ScoredTechnician::distanceKm));
     }
 
     private void notifySupervisors(WaterIssue issue, String message, String type, NotificationPriority priority) {
@@ -397,6 +403,7 @@ public class AutomatedWorkflowService {
             User technician,
             int score,
             long activeWorkload,
+            long completedCount,
             double distanceKm,
             String distanceLabel
     ) {}

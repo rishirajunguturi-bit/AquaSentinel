@@ -4,6 +4,7 @@ import axiosClient from '../api/axiosClient.js'
 import PageContainer from '../components/layout/PageContainer.jsx'
 import Card from '../components/ui/Card.jsx'
 import StatusBadge from '../components/ui/StatusBadge.jsx'
+import StatusDropdown from '../components/ui/StatusDropdown.jsx'
 import Loader from '../components/ui/Loader.jsx'
 import Alert from '../components/ui/Alert.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
@@ -44,27 +45,27 @@ function MyReportsPage() {
         <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
           <h2 className="h6 fw-bold mb-0">Submitted History</h2>
           <div className="d-flex gap-2 align-items-center">
-            <select
-              className="form-select form-select-sm w-auto aqua-input"
+            <StatusDropdown
               value={statusFilter}
-              onChange={(e) => {
+              onChange={(val) => {
                 setPage(0)
-                setStatusFilter(e.target.value)
+                setStatusFilter(val)
               }}
-            >
-              <option value="">All statuses</option>
-              <option value="OPEN">Open</option>
-              <option value="TRIAGED">Triaged</option>
-              <option value="ASSIGNED">Assigned</option>
-              <option value="ACCEPTED">Accepted</option>
-              <option value="INSPECTING">Inspecting</option>
-              <option value="IN_PROGRESS">In progress</option>
-              <option value="PENDING_VERIFICATION">Pending Coordinator Verification</option>
-              <option value="REWORK_REQUIRED">Rework Required</option>
-              <option value="RESOLVED">Resolved</option>
-              <option value="DUPLICATE">Duplicate</option>
-              <option value="REOPENED">Reopened</option>
-            </select>
+              options={[
+                '',
+                'OPEN',
+                'TRIAGED',
+                'ASSIGNED',
+                'ACCEPTED',
+                'INSPECTING',
+                'IN_PROGRESS',
+                'PENDING_VERIFICATION',
+                'REWORK_REQUIRED',
+                'RESOLVED',
+                'DUPLICATE',
+                'REOPENED'
+              ]}
+            />
             <Link to="/reporter/report" className="btn btn-sm btn-aqua">
               + Report a Leak
             </Link>

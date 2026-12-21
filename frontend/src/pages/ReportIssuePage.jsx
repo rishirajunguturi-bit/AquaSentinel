@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axiosClient from '../api/axiosClient.js'
 import PageContainer from '../components/layout/PageContainer.jsx'
@@ -8,6 +8,8 @@ import Button from '../components/ui/Button.jsx'
 import Alert from '../components/ui/Alert.jsx'
 import Loader from '../components/ui/Loader.jsx'
 import DateTimePickerField from '../components/ui/DateTimePickerField.jsx'
+import PhotoEvidenceField from '../components/ui/PhotoEvidenceField.jsx'
+import StatusDropdown from '../components/ui/StatusDropdown.jsx'
 import {
   GoogleInteractiveLocationMap,
   PlacesSearchInner,
@@ -33,13 +35,24 @@ function ReportIssuePage() {
 
   const [useCurrentLocation, setUseCurrentLocation] = useState(false)
   const [geoLoading, setGeoLoading] = useState(false)
+  const [pinAddressLoading, setPinAddressLoading] = useState(false)
   const [geoError, setGeoError] = useState(null)
   const [accuracy, setAccuracy] = useState(null)
   const [mapZoom, setMapZoom] = useState(13)
+  const pinLookupTimerRef = useRef(null)
+  const pinLookupSeqRef = useRef(0)
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const navigate = useNavigate()
+
+  useEffect(() => {
+    return () => {
+      if (pinLookupTimerRef.current) {
+        clearTimeout(pinLookupTimerRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const prevAuthFailure = window.gm_authFailure
@@ -51,6 +64,34 @@ function ReportIssuePage() {
       window.gm_authFailure = prevAuthFailure
     }
   }, [])
+
+  function handlePositionChange(lat, lng) {
+    setLatitude(lat)
+    setLongitude(lng)
+    setAccuracy(null)
+    setGeoError(null)
+    setPinAddressLoading(true)
+
+    const seq = ++pinLookupSeqRef.current
+    if (pinLookupTimerRef.current) {
+      clearTimeout(pinLookupTimerRef.current)
+    }
+
+    pinLookupTimerRef.current = setTimeout(async () => {
+      const resolved = await reverseGeocodeLocation(lat, lng)
+      if (pinLookupSeqRef.current !== seq) return
+
+      setPinAddressLoading(false)
+      if (resolved?.address) {
+        setAddress(resolved.address)
+        if (resolved.landmark) {
+          setLandmark(resolved.landmark)
+        }
+      } else {
+        setGeoError('Pin updated, but address lookup failed. You can enter or search the address manually.')
+      }
+    }, 250)
+  }
 
   function handleLocationToggle(checked) {
     setUseCurrentLocation(checked)
@@ -158,18 +199,29 @@ function ReportIssuePage() {
             <h2 className="h5 fw-bold mb-3">Incident Details &amp; Location</h2>
             {error && <Alert variant="danger">{error}</Alert>}
             <form onSubmit={handleSubmit}>
-              <Input
-                label="Category"
-                as="select"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-              >
-                <option value="PUBLIC_TAP_LEAK">Public tap leak</option>
-                <option value="PIPE_BURST">Pipe burst</option>
-                <option value="TANK_OVERFLOW">Tank overflow</option>
-                <option value="WATER_WASTAGE">Water wastage</option>
-                <option value="OTHER">Other</option>
-              </Input>
+              <div className="mb-3" style={{ maxWidth: '340px' }}>
+                <label htmlFor="report-category" className="form-label fw-medium">
+                  Category
+                </label>
+                <StatusDropdown
+                  id="report-category"
+                  className="w-100"
+                  grouped={false}
+                  align="left"
+                  showReset={false}
+                  menuTitle="Select Category"
+                  ariaLabel="Select leak category"
+                  value={category}
+                  onChange={setCategory}
+                  options={[
+                    { value: 'PUBLIC_TAP_LEAK', label: 'Public tap leak', shortLabel: 'Public tap leak', hint: 'Street tap, standpost, or public valve leak', tone: 'primary' },
+                    { value: 'PIPE_BURST', label: 'Pipe burst', shortLabel: 'Pipe burst', hint: 'Pressurized water main or underground rupture', tone: 'critical' },
+                    { value: 'TANK_OVERFLOW', label: 'Tank overflow', shortLabel: 'Tank overflow', hint: 'Overhead reservoir or sump overflowing', tone: 'warning' },
+                    { value: 'WATER_WASTAGE', label: 'Water wastage', shortLabel: 'Water wastage', hint: 'Continuous unattended runoff or spillage', tone: 'neutral' },
+                    { value: 'OTHER', label: 'Other', shortLabel: 'Other', hint: 'Other water-loss or drainage issue', tone: 'neutral' }
+                  ]}
+                />
+              </div>
 
               <div className="mb-3">
                 <label className="form-label fw-medium">Description</label>
@@ -227,6 +279,11 @@ function ReportIssuePage() {
                     </div>
 
                     {geoLoading && <Loader message="Detecting location and filling address..." />}
+                    {!geoLoading && pinAddressLoading && (
+                      <div className="small text-muted mb-2">
+                        Updating address for pinned location...
+                      </div>
+                    )}
                     {geoError && <Alert variant="warning" className="py-2 small">{geoError}</Alert>}
                     {accuracy !== null && !geoLoading && (
                       <div className="small text-muted mb-2">
@@ -239,10 +296,7 @@ function ReportIssuePage() {
                       longitude={longitude}
                       zoom={mapZoom}
                       accuracy={accuracy}
-                      onPositionChange={(lat, lng) => {
-                        setLatitude(lat)
-                        setLongitude(lng)
-                      }}
+                      onPositionChange={handlePositionChange}
                     />
                   </div>
                 </>
@@ -337,37 +391,33 @@ function ReportIssuePage() {
                     <label htmlFor="severity" className="form-label fw-medium">
                       Severity
                     </label>
-                    <select
+                    <StatusDropdown
                       id="severity"
-                      className={`form-select aqua-input ${severityError ? 'is-invalid' : ''}`}
+                      className="w-100"
+                      grouped={false}
+                      align="left"
+                      showReset={false}
+                      allLabel="Select severity..."
+                      menuTitle="Select Severity"
+                      ariaLabel="Select leak severity"
                       value={severity}
-                      onChange={(e) => {
-                        setSeverity(e.target.value)
-                        if (e.target.value) setSeverityError(null)
+                      onChange={(val) => {
+                        setSeverity(val)
+                        if (val) setSeverityError(null)
                       }}
-                      required
-                    >
-                      <option value="">Select severity...</option>
-                      <option value="LOW">Low</option>
-                      <option value="MEDIUM">Medium</option>
-                      <option value="HIGH">High</option>
-                    </select>
-                    {severityError && <div className="invalid-feedback">{severityError}</div>}
+                      options={[
+                        { value: '', label: 'Select severity...', shortLabel: 'Select severity...', hint: 'Choose how severe the water loss is', tone: 'all' },
+                        { value: 'LOW', label: 'Low', shortLabel: 'Low', hint: 'Slow drip or minor seepage', tone: 'neutral' },
+                        { value: 'MEDIUM', label: 'Medium', shortLabel: 'Medium', hint: 'Steady leak needing timely repair', tone: 'primary' },
+                        { value: 'HIGH', label: 'High', shortLabel: 'High', hint: 'Heavy flow wastage or urgent burst risk', tone: 'warning' }
+                      ]}
+                    />
+                    {severityError && <div className="invalid-feedback d-block">{severityError}</div>}
                   </div>
                 </div>
               </div>
 
-              <div className="mb-4">
-                <label className="form-label fw-medium">
-                  Photo Evidence (JPG/PNG, max 5 MB — automatically verified by AquaSentinel ML)
-                </label>
-                <input
-                  type="file"
-                  className="form-control aqua-input"
-                  accept="image/jpeg,image/png"
-                  onChange={(e) => setPhoto(e.target.files?.[0] || null)}
-                />
-              </div>
+              <PhotoEvidenceField value={photo} onChange={setPhoto} />
 
               <div className="d-flex gap-2">
                 <Button type="submit" disabled={loading}>

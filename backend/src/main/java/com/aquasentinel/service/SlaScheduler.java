@@ -55,6 +55,9 @@ public class SlaScheduler {
             Instant dueAt = wo.getDueAt();
             Instant escalateAt = dueAt.plus(overdueUrgentHours, ChronoUnit.HOURS);
             Instant dueSoonAt = dueAt.minus(dueSoonHours, ChronoUnit.HOURS);
+            String issueSuffix = wo.getIssue() != null && wo.getIssue().getId() != null
+                    ? " for Issue #" + wo.getIssue().getId()
+                    : "";
 
             if (!now.isBefore(escalateAt) && !wo.isOverdueEscalated()) {
                 wo.setOverdueEscalated(true);
@@ -63,7 +66,7 @@ public class SlaScheduler {
                     tech.setAssignmentBlocked(true);
                     userRepository.save(tech);
                 });
-                String msg = "Work Order #" + wo.getId() + " is OVERDUE_ESCALATED (" + overdueUrgentHours + "h+ past due). New assignments blocked.";
+                String msg = "Work Order #" + wo.getId() + issueSuffix + " is OVERDUE_ESCALATED (" + overdueUrgentHours + "h+ past due). New assignments blocked.";
                 notificationService.notifyUser(wo.getTechnicianId(), msg, "SLA_ESCALATION", NotificationPriority.URGENT);
                 notificationService.notifyUser(wo.getAssignedBy(), msg, "SLA_ESCALATION", NotificationPriority.URGENT);
             } else if (!now.isBefore(dueAt) && !wo.isOverdueEscalated()) {
@@ -72,14 +75,14 @@ public class SlaScheduler {
                 if (shouldSend) {
                     wo.setLastUrgentAlertAt(now);
                     workOrderRepository.save(wo);
-                    String msg = "Work Order #" + wo.getId() + " is OVERDUE.";
+                    String msg = "Work Order #" + wo.getId() + issueSuffix + " is OVERDUE.";
                     notificationService.notifyUser(wo.getTechnicianId(), msg, "SLA_OVERDUE", NotificationPriority.URGENT);
                     notificationService.notifyUser(wo.getAssignedBy(), msg, "SLA_OVERDUE", NotificationPriority.URGENT);
                 }
             } else if (!now.isBefore(dueSoonAt) && now.isBefore(dueAt) && !wo.isDueSoonAlertSent()) {
                 wo.setDueSoonAlertSent(true);
                 workOrderRepository.save(wo);
-                String msg = "Work Order #" + wo.getId() + " is due within " + dueSoonHours + " hours.";
+                String msg = "Work Order #" + wo.getId() + issueSuffix + " is due within " + dueSoonHours + " hours.";
                 notificationService.notifyUser(wo.getTechnicianId(), msg, "SLA_DUE_SOON", NotificationPriority.HIGH);
                 notificationService.notifyUser(wo.getAssignedBy(), msg, "SLA_DUE_SOON", NotificationPriority.HIGH);
             }

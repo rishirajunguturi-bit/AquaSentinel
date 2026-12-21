@@ -11,6 +11,8 @@ import Button from '../components/ui/Button.jsx'
 import Loader from '../components/ui/Loader.jsx'
 import Alert from '../components/ui/Alert.jsx'
 import StatusBadge from '../components/ui/StatusBadge.jsx'
+import { LiveCameraCapture } from '../components/ui/PhotoEvidenceField.jsx'
+import { IconCamera, IconUpload } from '../components/ui/Icons.jsx'
 import { GooglePlacesAddressField } from '../components/maps/GoogleMaps.jsx'
 
 function roleHomePath(role) {
@@ -32,6 +34,7 @@ function ProfilePage() {
   const [profileMeta, setProfileMeta] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [avatarCameraOpen, setAvatarCameraOpen] = useState(false)
   const [error, setError] = useState(null)
   const [success, setSuccess] = useState(null)
 
@@ -113,8 +116,7 @@ function ProfilePage() {
     }
   }
 
-  async function handleAvatarChange(e) {
-    const file = e.target.files?.[0]
+  async function uploadAvatarFile(file) {
     if (!file) return
     setError(null)
     setSuccess(null)
@@ -129,6 +131,12 @@ function ProfilePage() {
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to upload profile picture')
     }
+  }
+
+  async function handleAvatarChange(e) {
+    const file = e.target.files?.[0]
+    await uploadAvatarFile(file)
+    e.target.value = ''
   }
 
   return (
@@ -169,37 +177,69 @@ function ProfilePage() {
 
             {!loading && (
               <>
-                <div className="d-flex align-items-center gap-3 mb-4 pb-3 border-bottom">
-                  {avatarSrc ? (
-                    <img
-                      src={avatarSrc}
-                      alt="Profile"
-                      decoding="sync"
-                      onError={clearAvatar}
-                      className="rounded-circle border"
-                      style={{ width: '72px', height: '72px', objectFit: 'cover' }}
-                    />
-                  ) : (
-                    <div
-                      className="rounded-circle text-white d-flex align-items-center justify-content-center fw-bold fs-4"
-                      style={{ width: '72px', height: '72px', backgroundColor: '#2563EB' }}
-                    >
-                      {(name || user?.name || 'U').charAt(0).toUpperCase()}
+                <div className="mb-4 pb-3 border-bottom">
+                  <div className="d-flex align-items-center gap-3 flex-wrap">
+                    {avatarSrc ? (
+                      <img
+                        src={avatarSrc}
+                        alt="Profile"
+                        decoding="sync"
+                        onError={clearAvatar}
+                        className="rounded-circle border"
+                        style={{ width: '72px', height: '72px', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <div
+                        className="rounded-circle text-white d-flex align-items-center justify-content-center fw-bold fs-4"
+                        style={{ width: '72px', height: '72px', backgroundColor: '#2563EB' }}
+                      >
+                        {(name || user?.name || 'U').charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div>
+                      <div className="d-flex flex-wrap gap-2 mb-1">
+                        <label
+                          htmlFor="avatar-upload"
+                          className="btn btn-sm btn-aqs-outline d-inline-flex align-items-center gap-1"
+                        >
+                          <IconUpload size={14} />
+                          Choose File
+                        </label>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-aqua d-inline-flex align-items-center gap-1"
+                          onClick={() => setAvatarCameraOpen(true)}
+                        >
+                          <IconCamera size={14} />
+                          Take Photo
+                        </button>
+                      </div>
+                      <input
+                        id="avatar-upload"
+                        type="file"
+                        className="d-none"
+                        accept="image/jpeg,image/png"
+                        onChange={handleAvatarChange}
+                      />
+                      <div className="small text-muted">JPG or PNG, max 5 MB</div>
+                    </div>
+                  </div>
+                  {avatarCameraOpen && (
+                    <div className="mt-3">
+                      <LiveCameraCapture
+                        defaultFacing="user"
+                        onCapture={async (file) => {
+                          setAvatarCameraOpen(false)
+                          await uploadAvatarFile(file)
+                        }}
+                        onCancel={() => setAvatarCameraOpen(false)}
+                        onFallbackUpload={() => {
+                          setAvatarCameraOpen(false)
+                          document.getElementById('avatar-upload')?.click()
+                        }}
+                      />
                     </div>
                   )}
-                  <div>
-                    <label htmlFor="avatar-upload" className="btn btn-sm btn-aqs-outline mb-1">
-                      Upload Profile Picture
-                    </label>
-                    <input
-                      id="avatar-upload"
-                      type="file"
-                      className="d-none"
-                      accept="image/jpeg,image/png"
-                      onChange={handleAvatarChange}
-                    />
-                    <div className="small text-muted">JPG or PNG, max 5 MB</div>
-                  </div>
                 </div>
 
                 <form onSubmit={handleSave}>

@@ -1,7 +1,6 @@
-import { useEffect } from 'react'
 import { Routes, Route } from 'react-router-dom'
-import Lenis from 'lenis'
 import { AuthProvider } from './context/AuthContext.jsx'
+import { ConfirmProvider } from './context/ConfirmContext.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
@@ -29,23 +28,10 @@ import {
 } from './pages/CoordinatorConsolePages.jsx'
 
 function App() {
-  useEffect(() => {
-    const lenis = new Lenis()
-    let rafId
-    function raf(time) {
-      lenis.raf(time)
-      rafId = requestAnimationFrame(raf)
-    }
-    rafId = requestAnimationFrame(raf)
-    return () => {
-      cancelAnimationFrame(rafId)
-      lenis.destroy()
-    }
-  }, [])
-
   return (
     <AuthProvider>
-      <Routes>
+      <ConfirmProvider>
+        <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/coordinator/login" element={<CoordinatorLoginPage />} />
@@ -172,6 +158,7 @@ function App() {
           }
         />
       </Routes>
+      </ConfirmProvider>
     </AuthProvider>
   )
 }

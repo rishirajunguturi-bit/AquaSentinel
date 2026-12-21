@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { IconClock } from './Icons.jsx'
 
 function toLocalDateTimeValue(date) {
   const pad = (n) => String(n).padStart(2, '0')
@@ -33,12 +34,13 @@ function DateTimePickerField({
       <div className="input-group">
         <button
           type="button"
-          className="btn btn-outline-secondary"
+          className="btn btn-outline-secondary d-inline-flex align-items-center justify-content-center"
+          style={{ color: '#0875A5', borderColor: '#DCE3E9', backgroundColor: '#F8FBFD' }}
           title={`Pick ${label.toLowerCase()}`}
           aria-label={`Open ${label.toLowerCase()} picker`}
           onClick={openPicker}
         >
-          🕒
+          <IconClock size={16} />
         </button>
         <input
           id={id}

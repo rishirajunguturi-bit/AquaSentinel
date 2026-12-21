@@ -169,6 +169,7 @@ function PageContainer({
       <aside
         className={`aqs-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''}`}
         onMouseEnter={handleSidebarEnter}
+        data-lenis-prevent
       >
         <Link to={homePath} className="aqs-sidebar-brand d-flex align-items-center gap-2 text-white text-decoration-none px-2 mb-4">
           <span className="aqs-brand-icon">

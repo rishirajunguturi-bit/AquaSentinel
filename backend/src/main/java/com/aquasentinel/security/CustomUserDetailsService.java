@@ -13,18 +13,37 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class CustomUserDetailsService implements UserDetailsService {
 
+    private static final long CACHE_TTL_MS = 5_000L;
+
     private final UserRepository userRepository;
+    private final Map<String, CachedUserDetails> cache = new ConcurrentHashMap<>();
 
     public CustomUserDetailsService(UserRepository userRepository) {
         this.userRepository = userRepository;
     }
 
+    public void evict(String email) {
+        if (email != null) {
+            cache.remove(email.trim().toLowerCase(Locale.ROOT));
+        }
+    }
+
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
+        String key = email != null ? email.trim().toLowerCase(Locale.ROOT) : "";
+        long now = System.currentTimeMillis();
+        CachedUserDetails cached = cache.get(key);
+        if (cached != null && now < cached.expiresAtMs()) {
+            return cached.userDetails();
+        }
+
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found"));
 
@@ -39,7 +58,7 @@ public class CustomUserDetailsService implements UserDetailsService {
         }
 
         boolean active = user.getAccountStatus() == AccountStatus.ACTIVE;
-        return new org.springframework.security.core.userdetails.User(
+        UserDetails details = new org.springframework.security.core.userdetails.User(
                 user.getEmail(),
                 user.getPasswordHash(),
                 active,
@@ -48,5 +67,9 @@ public class CustomUserDetailsService implements UserDetailsService {
                 active,
                 authorities
         );
+        cache.put(key, new CachedUserDetails(details, now + CACHE_TTL_MS));
+        return details;
     }
+
+    private record CachedUserDetails(UserDetails userDetails, long expiresAtMs) {}
 }

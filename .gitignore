@@ -3,14 +3,14 @@
 .env.*
 .env.local
 backend/src/main/resources/application.properties
-!.env.example
+
 
 # PDFs (per project rule)
 *.pdf
 
 # Backend / Maven / Java
 backend/target/
-backend/uploads/
+backend/uploads
 backend/.mvn/wrapper/maven-wrapper.jar
 *.class
 *.log

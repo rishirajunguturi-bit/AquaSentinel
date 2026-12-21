@@ -9,7 +9,17 @@ spring.datasource.password=${DB_PASSWORD:your_mysql_password}
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 
 spring.jpa.hibernate.ddl-auto=update
+spring.jpa.open-in-view=false
 spring.jpa.show-sql=false
+spring.jpa.properties.hibernate.jdbc.batch_size=25
+spring.jpa.properties.hibernate.default_batch_fetch_size=25
+spring.jpa.properties.hibernate.order_inserts=true
+spring.jpa.properties.hibernate.order_updates=true
+spring.datasource.hikari.minimum-idle=5
+spring.datasource.hikari.maximum-pool-size=15
+spring.datasource.hikari.keepalive-time=30000
+spring.datasource.hikari.max-lifetime=600000
+spring.datasource.hikari.connection-timeout=15000
 spring.servlet.multipart.max-file-size=5MB
 spring.servlet.multipart.max-request-size=6MB
 
@@ -21,6 +31,7 @@ app.jwt.expiration-ms=${JWT_EXPIRATION_MS:86400000}
 app.seed.coordinator-password=${SEED_COORDINATOR_PASSWORD:}
 
 app.duplicate.radius-meters=30
+app.automation.max-technician-workload=25
 
 app.ml.verifier-model-path=../dataset/aquasentinel_final.onnx
 app.ml.embedding-model-path=../docs/aquasentinel_mobilenetv3.onnx

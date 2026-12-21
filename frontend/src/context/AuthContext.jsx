@@ -15,6 +15,7 @@ export function AuthProvider({ children }) {
   const loadedAvatarUrlRef = useRef(null)
   const inFlightAvatarUrlRef = useRef(null)
   const activeObjectUrlRef = useRef(null)
+  const lastNotifFetchMsRef = useRef(0)
 
   const clearAvatar = useCallback(() => {
     loadedAvatarUrlRef.current = null
@@ -110,15 +111,18 @@ export function AuthProvider({ children }) {
     })
   }, [])
 
-  const refreshNotifications = useCallback(async () => {
+  const refreshNotifications = useCallback(async (force = false) => {
     if (!localStorage.getItem('token')) return
+    const now = Date.now()
+    if (!force && now - lastNotifFetchMsRef.current < 10000) return
+    lastNotifFetchMsRef.current = now
     try {
       const notifRes = await axiosClient.get('/api/notifications')
       if (notifRes?.data) {
         setUnreadCount((notifRes.data || []).filter((n) => !n.read).length)
       }
     } catch {
-      // Ignore notification polling failure
+      lastNotifFetchMsRef.current = 0
     }
   }, [])
 
@@ -151,10 +155,10 @@ export function AuthProvider({ children }) {
     }
 
     refreshSessionProfile()
-    refreshNotifications()
+    refreshNotifications(true)
 
     function handleNotifSync() {
-      refreshNotifications()
+      refreshNotifications(true)
     }
     window.addEventListener('notifications-updated', handleNotifSync)
     return () => {

@@ -74,7 +74,7 @@ function RoleDropdown({ id = 'auth-role', label = 'Role', value, onChange, optio
       </button>
 
       {open && (
-        <div className="aqs-role-menu" role="listbox" aria-labelledby={id}>
+        <div className="aqs-role-menu" role="listbox" aria-labelledby={id} data-lenis-prevent>
           {options.map((opt) => {
             const active = opt.value === value
             return (

@@ -8,36 +8,19 @@ import Loader from '../components/ui/Loader.jsx'
 import Alert from '../components/ui/Alert.jsx'
 import Button from '../components/ui/Button.jsx'
 import Input from '../components/ui/Input.jsx'
+import StatusTimeline from '../components/ui/StatusTimeline.jsx'
+import ProtectedPhoto from '../components/ui/ProtectedPhoto.jsx'
 import { GoogleReadOnlyIssueMap } from '../components/maps/GoogleMaps.jsx'
-import { formatEnum, formatIssueAge, formatIssueId, formatNotificationMessage } from '../utils/formatters.js'
-
-function ProtectedPhoto({ url }) {
-  const [src, setSrc] = useState(null)
-
-  useEffect(() => {
-    let active = true
-    let objectUrl = null
-
-    async function load() {
-      try {
-        const res = await axiosClient.get(url, { responseType: 'blob' })
-        objectUrl = URL.createObjectURL(res.data)
-        if (active) setSrc(objectUrl)
-      } catch {
-        // Ignore failed image load
-      }
-    }
-
-    load()
-    return () => {
-      active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [url])
-
-  if (!src) return null
-  return <img src={src} alt="Issue evidence" className="img-fluid rounded border" style={{ maxHeight: '220px' }} />
-}
+import {
+  IconCheck,
+  IconCheckCircle,
+  IconDrop,
+  IconSearch,
+  IconShield,
+  IconUserCheck,
+  IconWrench
+} from '../components/ui/Icons.jsx'
+import { formatEnum, formatIssueAge, formatIssueId } from '../utils/formatters.js'
 
 function IssueDetailPage() {
   const { id } = useParams()
@@ -97,10 +80,11 @@ function IssueDetailPage() {
       title={issue ? `${formatIssueId(issue.id)} — ${formatEnum(issue.category)}` : 'Issue Tracking'}
       subtitle={issue?.address || ''}
     >
-      <div className="mb-3">
+      <div className="d-flex align-items-center gap-2 mb-3 flex-wrap">
         <Link to="/reporter" className="btn btn-aqs-outline btn-sm">
           &larr; Back to Dashboard
         </Link>
+        {issue && <StatusBadge status={issue.status} />}
       </div>
 
       {loading && <Loader message="Loading issue details..." />}
@@ -109,6 +93,18 @@ function IssueDetailPage() {
 
       {!loading && issue && (
         <>
+          {issue.status === 'PENDING_VERIFICATION' && (
+            <Alert variant="warning" className="py-2 small mb-4">
+              <strong>Pending Coordinator Verification:</strong> Technician submitted repair photos. The coordinator is verifying the work before marking it resolved and enabling feedback.
+            </Alert>
+          )}
+
+          {issue.status === 'REWORK_REQUIRED' && (
+            <Alert variant="danger" className="py-2 small mb-4">
+              <strong>Rework In Progress:</strong> The coordinator requested technician corrections before marking this repair resolved. Feedback remains disabled until approval.
+            </Alert>
+          )}
+
           <Card className="mb-4">
             <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
               <div>
@@ -142,184 +138,258 @@ function IssueDetailPage() {
                 <StatusBadge status={issue.status} />
               </div>
             </div>
-            <div className="mb-2">
-              <div className="fw-semibold small text-muted">Description:</div>
-              <p className="mb-0">{issue.description}</p>
-            </div>
-            <div className="small text-secondary mb-3">
-              Age: <strong>{formatIssueAge(issue.createdAt)}</strong>
-              {issue.createdAt && ` (Reported ${new Date(issue.createdAt).toLocaleString()})`} | Coordinates: {issue.latitude}, {issue.longitude} | Reopen count: {issue.reopenCount}
-            </div>
 
             {issue.status === 'DUPLICATE' ? (
-              <Alert variant="secondary" className="py-2 small mb-3">
+              <Alert variant="secondary" className="py-2 small mb-0">
                 This report was linked as a duplicate of an existing nearby issue.
               </Alert>
             ) : (
-              <div className={`aqs-tracker bg-light rounded mb-3 ${issue.status === 'RESOLVED' ? 'is-resolved' : ''}`}>
-                {[
-                  { key: 'OPEN', label: 'Leak Reported', icon: '💧', stageClass: 'stage-open' },
-                  { key: 'TRIAGED', label: 'Verification', icon: '🔍', stageClass: 'stage-triaged' },
-                  { key: 'ASSIGNED', label: 'Assigned', icon: '🔧', stageClass: 'stage-assigned' },
-                  { key: 'IN_PROGRESS', label: issue.status === 'REWORK_REQUIRED' ? 'Rework' : 'Repairing', icon: '🚰', stageClass: 'stage-repairing' },
-                  { key: 'PENDING_VERIFICATION', label: 'Pending Review', icon: '🛡️', stageClass: 'stage-triaged' },
-                  { key: 'RESOLVED', label: 'Resolved', icon: '✅', stageClass: 'stage-sealed' }
-                ].map((step) => {
-                  const order = ['OPEN', 'TRIAGED', 'ASSIGNED', 'ACCEPTED', 'INSPECTING', 'IN_PROGRESS', 'PENDING_VERIFICATION', 'RESOLVED']
-                  const effectiveStatus = issue.status === 'REWORK_REQUIRED' ? 'IN_PROGRESS' : issue.status
-                  const currentIdx = order.indexOf(effectiveStatus)
-                  const stepIdx = order.indexOf(step.key)
-                  const isDone = currentIdx > stepIdx || (issue.status === 'RESOLVED' && step.key === 'RESOLVED')
-                  const isCurrent = !isDone && currentIdx >= stepIdx && currentIdx !== -1
-                  const activeClass = isDone ? `done ${step.stageClass}` : isCurrent ? `current ${step.stageClass}` : ''
-                  return (
-                    <div
-                      key={step.key}
-                      className={`aqs-tracker-step ${activeClass}`.trim()}
-                    >
-                      <div className="aqs-tracker-dot">{step.icon}</div>
-                      <div className="small fw-medium mt-2">{step.label}</div>
+              (() => {
+                const steps = [
+                  { key: 'OPEN', label: 'Leak Reported', Icon: IconDrop },
+                  { key: 'TRIAGED', label: 'ML & Triage', Icon: IconSearch },
+                  { key: 'ASSIGNED', label: 'Tech Assigned', Icon: IconUserCheck },
+                  {
+                    key: 'IN_PROGRESS',
+                    label: issue.status === 'REWORK_REQUIRED' ? 'Rework Repair' : 'Field Repair',
+                    Icon: IconWrench
+                  },
+                  { key: 'PENDING_VERIFICATION', label: 'Coordinator Review', Icon: IconShield },
+                  { key: 'RESOLVED', label: 'Resolved', Icon: IconCheckCircle }
+                ]
+                const order = [
+                  'OPEN',
+                  'TRIAGED',
+                  'ASSIGNED',
+                  'ACCEPTED',
+                  'INSPECTING',
+                  'IN_PROGRESS',
+                  'PENDING_VERIFICATION',
+                  'RESOLVED'
+                ]
+                const isRework = issue.status === 'REWORK_REQUIRED'
+                const isResolved = issue.status === 'RESOLVED'
+                const effectiveStatus = isRework ? 'IN_PROGRESS' : issue.status
+                const currentIdx = order.indexOf(effectiveStatus)
+                const activeStageNumber = steps.reduce((acc, step, idx) => {
+                  const sIdx = order.indexOf(step.key)
+                  return currentIdx >= sIdx && currentIdx !== -1 ? idx + 1 : acc
+                }, 1)
+
+                return (
+                  <div
+                    className={`aqs-tracker-card ${
+                      isResolved ? 'is-resolved' : isRework ? 'is-rework' : ''
+                    }`.trim()}
+                  >
+                    <div className="aqs-tracker-header">
+                      <span className="aqs-section-label mb-0">Repair Lifecycle Tracking</span>
+                      <span className="aqs-tracker-meta">
+                        {isResolved
+                          ? 'Completed (6 / 6)'
+                          : isRework
+                            ? 'Rework Requested'
+                            : `Stage ${activeStageNumber} of ${steps.length}`}
+                      </span>
                     </div>
-                  )
-                })}
-              </div>
-            )}
+                    <div className="aqs-tracker">
+                      {steps.map((step, idx) => {
+                        const stepIdx = order.indexOf(step.key)
+                        const isDone =
+                          currentIdx > stepIdx || (isResolved && step.key === 'RESOLVED')
+                        const isCurrent = !isDone && idx + 1 === activeStageNumber && currentIdx !== -1
+                        const stateClass = isDone
+                          ? 'done'
+                          : isCurrent
+                            ? `current ${isRework && step.key === 'IN_PROGRESS' ? 'is-rework-step' : ''}`
+                            : ''
+                        const StepIcon = step.Icon
+                        const subText = isDone
+                          ? 'Done'
+                          : isCurrent
+                            ? isRework && step.key === 'IN_PROGRESS'
+                              ? 'Rework needed'
+                              : isResolved
+                                ? 'Verified'
+                                : 'In progress'
+                            : 'Pending'
 
-            {issue.status === 'PENDING_VERIFICATION' && (
-              <Alert variant="warning" className="py-2 small mb-3">
-                <strong>Pending Coordinator Verification:</strong> Technician submitted repair photos. The coordinator is verifying the work before marking it resolved and enabling feedback.
-              </Alert>
+                        return (
+                          <div key={step.key} className={`aqs-tracker-step ${stateClass}`.trim()}>
+                            <div className="aqs-tracker-dot">
+                              {isDone && !isResolved ? (
+                                <IconCheck size={17} />
+                              ) : (
+                                <StepIcon size={17} />
+                              )}
+                            </div>
+                            <div>
+                              <div className="aqs-tracker-label">{step.label}</div>
+                              <div className="aqs-tracker-sub">{subText}</div>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })()
             )}
-
-            {issue.status === 'REWORK_REQUIRED' && (
-              <Alert variant="danger" className="py-2 small mb-3">
-                <strong>Rework In Progress:</strong> The coordinator requested technician corrections before marking this repair resolved. Feedback remains disabled until approval.
-              </Alert>
-            )}
-
-            {issue.media?.length > 0 && (
-              <div className="mt-3 d-flex gap-2 flex-wrap">
-                {issue.media.map((m) => (
-                  <ProtectedPhoto key={m.id} url={m.fileUrl} />
-                ))}
-              </div>
-            )}
-
-            <div className="mt-3">
-              <GoogleReadOnlyIssueMap latitude={issue.latitude} longitude={issue.longitude} height="220px" />
-            </div>
           </Card>
 
-          {issue.resolution && (
-            <Card className="mb-4">
-              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-                <h2 className="h5 fw-semibold mb-0">
-                  {issue.status === 'RESOLVED' ? 'Verified Repair Resolution' : 'Submitted Repair Evidence'}
-                </h2>
-                <StatusBadge status={issue.status} />
-              </div>
-              <p className="mb-1">
-                <strong>Repair Notes:</strong> {issue.resolution.repairNotes}
-              </p>
-              <div className="small text-muted mb-3">
-                Submitted: {new Date(issue.resolution.resolvedAt).toLocaleString()}
-                {issue.resolution.verifiedAt &&
-                  ` · Verified by ${issue.resolution.verifiedByCoordinatorName || 'Coordinator'}: ${new Date(issue.resolution.verifiedAt).toLocaleString()}`}
-              </div>
-              <div className="row g-3">
-                {issue.resolution.beforeEvidenceUrl && (
+          <div className="row g-4">
+            <div className="col-lg-7 d-flex flex-column gap-4">
+              <Card>
+                <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                  <h2 className="h6 fw-bold mb-0">Report Details &amp; Citizen Evidence</h2>
+                  {issue.activeAssignment && (
+                    <span className="aqs-pill aqs-pill-primary">
+                      Assigned: {issue.activeAssignment.technicianName}
+                    </span>
+                  )}
+                </div>
+
+                <div className="mb-3">
+                  <div className="aqs-section-label mb-1">Description</div>
+                  <p className="mb-0">{issue.description}</p>
+                </div>
+
+                <div className="row g-3 mb-3 pt-2 border-top">
                   <div className="col-sm-6">
-                    <div className="small fw-semibold text-muted mb-1">Before Repair</div>
-                    <ProtectedPhoto url={issue.resolution.beforeEvidenceUrl} />
+                    <div className="aqs-section-label mb-1">Reported</div>
+                    <div className="fw-semibold small">
+                      {formatIssueAge(issue.createdAt)}
+                      {issue.createdAt && (
+                        <div className="text-aqs-secondary fw-normal" style={{ fontSize: '0.74rem' }}>
+                          {new Date(issue.createdAt).toLocaleString()}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="aqs-section-label mb-1">Coordinates</div>
+                    <div className="aqs-id">{issue.latitude}, {issue.longitude}</div>
+                  </div>
+                </div>
+
+                {issue.media?.length > 0 && (
+                  <div className="mb-3 d-flex gap-2 flex-wrap">
+                    {issue.media.map((m, idx) => (
+                      <ProtectedPhoto
+                        key={m.id}
+                        url={m.fileUrl}
+                        alt={`Citizen Evidence Photo ${idx + 1}`}
+                        label={`Citizen Evidence Photo ${idx + 1}`}
+                      />
+                    ))}
                   </div>
                 )}
-                <div className={issue.resolution.beforeEvidenceUrl ? 'col-sm-6' : 'col-12'}>
-                  <div className="small fw-semibold text-muted mb-1">After Repair</div>
-                  <ProtectedPhoto url={issue.resolution.evidenceUrl} />
-                </div>
-              </div>
-            </Card>
-          )}
 
-          <Card className="mb-4">
-            <h2 className="h5 fw-semibold mb-3">Status Timeline</h2>
-            {issue.timeline?.length === 0 ? (
-              <p className="text-muted mb-0">No events recorded.</p>
-            ) : (
-              <ul className="list-group list-group-flush">
-                {issue.timeline.map((ev) => (
-                  <li key={ev.id} className="list-group-item px-0 d-flex justify-content-between flex-wrap">
-                    <div>
-                      <StatusBadge status={ev.newStatus} className="me-2" />
-                      <span>{formatNotificationMessage(ev.note)}</span>
-                    </div>
-                    <span className="small text-muted">
-                      {new Date(ev.createdAt).toLocaleString()}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
+                <GoogleReadOnlyIssueMap latitude={issue.latitude} longitude={issue.longitude} height="220px" />
+              </Card>
 
-          {issue.status === 'RESOLVED' && (
-            <div className="row g-4">
-              <div className="col-md-6">
+              {issue.resolution && (
                 <Card>
-                  <h2 className="h5 fw-semibold mb-3">Submit Feedback</h2>
-                  {issue.feedback ? (
-                    <Alert variant="info" className="mb-0">
-                      Rated <strong>{'⭐'.repeat(issue.feedback.rating)}</strong>:{' '}
-                      {issue.feedback.comment || 'No comment'}
-                    </Alert>
-                  ) : (
-                    <form onSubmit={handleFeedback}>
-                      <div className="mb-3">
-                        <label className="form-label fw-medium d-block">Rating</label>
-                        <div className="d-flex gap-1">
-                          {[1, 2, 3, 4, 5].map((star) => (
-                            <button
-                              key={star}
-                              type="button"
-                              className="btn btn-sm border-0 p-1 fs-4"
-                              aria-label={`${star} star${star > 1 ? 's' : ''}`}
-                              onClick={() => setRating(star)}
-                            >
-                              {star <= Number(rating) ? '⭐' : '☆'}
-                            </button>
-                          ))}
-                        </div>
+                  <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                    <h2 className="h6 fw-bold mb-0">
+                      {issue.status === 'RESOLVED' ? 'Verified Repair Resolution' : 'Submitted Repair Evidence'}
+                    </h2>
+                    <StatusBadge status={issue.status} />
+                  </div>
+                  <p className="mb-1">
+                    <strong>Repair Notes:</strong> {issue.resolution.repairNotes}
+                  </p>
+                  <div className="small text-muted mb-3">
+                    Submitted: {new Date(issue.resolution.resolvedAt).toLocaleString()}
+                    {issue.resolution.verifiedAt &&
+                      ` · Verified by ${issue.resolution.verifiedByCoordinatorName || 'Coordinator'}: ${new Date(issue.resolution.verifiedAt).toLocaleString()}`}
+                  </div>
+                  <div className="row g-3">
+                    {issue.resolution.beforeEvidenceUrl && (
+                      <div className="col-sm-6">
+                        <div className="aqs-section-label mb-1">Before Repair Photo</div>
+                        <ProtectedPhoto
+                          url={issue.resolution.beforeEvidenceUrl}
+                          alt="Before Repair Photo"
+                          label="Before Repair Photo"
+                        />
                       </div>
-                      <Input
-                        label="Comment (optional)"
-                        type="text"
-                        value={comment}
-                        onChange={(e) => setComment(e.target.value)}
+                    )}
+                    <div className={issue.resolution.beforeEvidenceUrl ? 'col-sm-6' : 'col-12'}>
+                      <div className="aqs-section-label mb-1">After Repair Photo</div>
+                      <ProtectedPhoto
+                        url={issue.resolution.evidenceUrl}
+                        alt="After Repair Photo"
+                        label="After Repair Photo"
                       />
-                      <Button type="submit">Submit Feedback</Button>
-                    </form>
-                  )}
+                    </div>
+                  </div>
                 </Card>
-              </div>
-              <div className="col-md-6">
-                <Card>
-                  <h2 className="h5 fw-semibold mb-3">Reopen Issue</h2>
-                  <form onSubmit={handleReopen}>
-                    <Input
-                      label="Reason"
-                      type="text"
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                      required
-                    />
-                    <Button type="submit" variant="outline">
-                      Reopen Issue
-                    </Button>
-                  </form>
-                </Card>
-              </div>
+              )}
             </div>
-          )}
+
+            <div className="col-lg-5 d-flex flex-column gap-4">
+              <Card>
+                <StatusTimeline events={issue.timeline} />
+              </Card>
+
+              {issue.status === 'RESOLVED' && (
+                <>
+                  <Card>
+                    <h2 className="h6 fw-bold mb-3">Submit Feedback</h2>
+                    {issue.feedback ? (
+                      <Alert variant="info" className="mb-0">
+                        Rated <strong>{'⭐'.repeat(issue.feedback.rating)}</strong>:{' '}
+                        {issue.feedback.comment || 'No comment'}
+                      </Alert>
+                    ) : (
+                      <form onSubmit={handleFeedback}>
+                        <div className="mb-3">
+                          <label className="form-label fw-medium d-block">Rating</label>
+                          <div className="d-flex gap-1">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button
+                                key={star}
+                                type="button"
+                                className="btn btn-sm border-0 p-1 fs-4"
+                                aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                                onClick={() => setRating(star)}
+                              >
+                                {star <= Number(rating) ? '⭐' : '☆'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <Input
+                          label="Comment (optional)"
+                          type="text"
+                          value={comment}
+                          onChange={(e) => setComment(e.target.value)}
+                        />
+                        <Button type="submit" className="w-100">Submit Feedback</Button>
+                      </form>
+                    )}
+                  </Card>
+
+                  <Card>
+                    <h2 className="h6 fw-bold mb-3">Reopen Issue</h2>
+                    <form onSubmit={handleReopen}>
+                      <Input
+                        label="Reason"
+                        type="text"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        required
+                      />
+                      <Button type="submit" variant="outline" className="w-100">
+                        Reopen Issue
+                      </Button>
+                    </form>
+                  </Card>
+                </>
+              )}
+            </div>
+          </div>
         </>
       )}
     </PageContainer>
