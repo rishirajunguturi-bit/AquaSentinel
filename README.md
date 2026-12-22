@@ -66,7 +66,7 @@ AquaSentinel/
 
 ### 1. Configure Environment Variables
 
-You can either copy `application.properties.example` to `.env` in the `AquaSentinel/` root (automatically imported by Spring Boot) or export them in your PowerShell session:
+Copy `application.properties.example` to `.env` in the root directory (auto-loaded by Spring Boot), or export the variables in PowerShell:
 
 ```powershell
 $env:DB_HOST="localhost"
@@ -79,7 +79,7 @@ $env:SEED_COORDINATOR_PASSWORD="your_primary_coordinator_password"
 $env:GOOGLE_MAPS_API_KEY="your_google_maps_api_key"
 ```
 
-> **Note:** Never hardcode credentials in tracked files. `backend/src/main/resources/application.properties.example` can also be copied to `backend/src/main/resources/application.properties` for local overrides.
+> **Note:** Never commit credentials. For local backend overrides, copy `backend/src/main/resources/application.properties.example` to `backend/src/main/resources/application.properties`.
 
 ### 2. Run the Backend (`backend/`)
 
@@ -144,15 +144,6 @@ Defined in `backend/src/main/resources/application.properties.example`:
 - [Postman Collection](docs/AquaSentinel.postman_collection.json)
 - [ER Diagram](docs/er-diagram.png)
 - [Tech Stack Flow](docs/techstack-flow.png)
-
-### Frontend UI Documentation (`documentation/`)
-- [Frontend Documentation Index](documentation/README.md)
-- [Screen Inventory](documentation/SCREEN_INVENTORY.md)
-- [Design System](documentation/DESIGN_SYSTEM.md)
-- [Component Inventory](documentation/COMPONENTS.md)
-- [User Flows](documentation/USER_FLOWS.md)
-- [Implementation Status](documentation/IMPLEMENTATION_STATUS.md)
-
 
 ### Frontend UI Documentation (`documentation/`)
 - [Frontend Documentation Index](documentation/README.md)
